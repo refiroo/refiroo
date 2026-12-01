@@ -64,7 +64,7 @@ from ..reads.snapshot_reads import (
     relation_projection,
 )
 from ..workspaces.catalogue import resolve_workspace
-from .audit import audit_actor_of, audit_cause_of
+from .audit import audit_actor_of, audit_cause_of, audit_channel_of
 from .context import load_object
 from .feed import take_positions
 from .proposed import editor_of, session_origin
@@ -224,13 +224,13 @@ _LIVE_AUDIT = text(
     ), inserted AS (
         INSERT INTO audit_events (event_id, aggregate_type, aggregate_id, action, version,
             changes, occurred_at, cause_kind, cause_id, workspace_key, feed_position,
-            model_release_id, subject, actor_kind, actor_user_id, actor_client_id)
+            model_release_id, subject, actor_kind, actor_user_id, actor_client_id, channel)
         SELECT gen_random_uuid()::text, aggregate_type, id, 'deleted', version, changes,
             CAST(:now AS timestamptz), CAST(:cause_kind AS varchar), CAST(:cause_id AS varchar),
             CAST(:workspace AS varchar), position,
             CASE WHEN feed THEN CAST(:release AS integer) END, subject,
             CAST(:actor_kind AS varchar), CAST(:actor_user_id AS integer),
-            CAST(:actor_client_id AS integer)
+            CAST(:actor_client_id AS integer), CAST(:channel AS varchar)
         FROM placed ORDER BY item, rank, id COLLATE "C"
         RETURNING sequence_id, aggregate_type, aggregate_id, changes
     )
@@ -251,7 +251,7 @@ _CHANGE_SET_AUDIT = text(
     WITH inserted AS (
         INSERT INTO audit_events (event_id, aggregate_type, aggregate_id, action, version,
             changes, occurred_at, cause_kind, cause_id, workspace_key, subject, actor_kind,
-            actor_user_id, actor_client_id)
+            actor_user_id, actor_client_id, channel)
         SELECT gen_random_uuid()::text, 'change-set-object', o.object_id, 'deleted',
             o.version + 1,
             json_build_object('changeSetId', CAST(:change_set AS varchar),
@@ -261,7 +261,7 @@ _CHANGE_SET_AUDIT = text(
             json_build_object('objectTypeKey', o.object_type_key,
                 'applicationKey', o.application_key, 'parentObjectId', o.parent_object_id),
             CAST(:actor_kind AS varchar), CAST(:actor_user_id AS integer),
-            CAST(:actor_client_id AS integer)
+            CAST(:actor_client_id AS integer), CAST(:channel AS varchar)
         FROM deletion_objects o JOIN deletion_roots root ON root.item = o.item
         ORDER BY o.item, o.object_id COLLATE "C"
         RETURNING sequence_id, aggregate_id
@@ -501,6 +501,7 @@ class LiveScope(DeletionScope):
                 "cause_id": cause_id,
                 "workspace": self.workspace_key,
                 "release": release_id,
+                "channel": audit_channel_of(session),
                 **audit_actor_of(session),
             },
         )
@@ -574,6 +575,7 @@ class ChangeSetScope(DeletionScope):
                 "now": now,
                 "cause_kind": cause_kind,
                 "cause_id": cause_id,
+                "channel": audit_channel_of(session),
                 **audit_actor_of(session),
             },
         )

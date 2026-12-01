@@ -1,0 +1,4 @@
+
+- 2026-11-26T21:42:55+00:00 — Finished `guide/src/content/docs/integrate/assistants-and-agents.md`: corrected removal and clear-field response keys, both cascade-token sources, the MCP impact list limits and full-token coverage, and the impact tool's record-type grant refusal. Checked the MCP handlers and shared impact reader; kept every other sentence and left the two companion pages unchanged. No steer file was present; no uncertain page claims remain.
+
+- 2026-11-26T21:43:13+00:00 — Validation finished: `GUIDE_OUT=_build/AG5-GUIDE-2 npm run build` in `guide/` passed (259 pages, 4.09 seconds). Astro warned that `/404` conflicts with a higher-priority route; no new screenshots are needed. Source wording to flag: the `remove_record` tool description tells assistants to read `record_removal_impact` first, although the refusal also supplies a usable token; source left unchanged.

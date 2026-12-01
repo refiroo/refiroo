@@ -2969,13 +2969,14 @@ An assistant connected as in J51 answers from what the engine holds, in the API'
 
 ### J53 — An assistant prepares a change
 
-An assistant connected as in J51 prepares a change in a change set of its own and submits it. Live data changes only when a person approves. No tool approves, publishes, withdraws, removes or writes live.
+An assistant connected as in J51 prepares a change in a change set of its own and submits it. Live data changes only when a person approves. No tool approves, publishes, withdraws, discards a change set or writes live; a removal is made only inside the assistant's own unsubmitted change set (J53.6).
 
 - **J53.1 Five missing values**: a person through an assistant creates a change set, adds five records, validates and submits; live data is unchanged. A steward has the inbox notice, edits one value and publishes, and live data changes then. History says the assistant prepared it, who asked and who edited, and the entries made through the assistant have the channel `mcp`.
 - **J53.2 Four-eyes**: under `secondPerson`, the person whose assistant submitted is refused the decision and a second person approves. An agent client's token reaches no approve or publish route.
 - **J53.3 Fixing it**: a refusal gives the engine's code and details: an invalid change set with its diagnostics, a stale version, a submitted change set. One sent back shows its comment, and is fixed and submitted again.
 - **J53.4 Limits**: a colleague's change set reads as not found; a person narrowed to one record type is refused on another; no tool writes without a change set; a caller with only Browse lists no change-set tool.
 - **J53.5 Reading its own change set**: `find_records`, `read_record` and `describe_type` with `changeSetId` show the unpublished rows and the pinned release; without it, live data.
+- **J53.6 Removing in its own change set** (0.17.3 AG5): an assistant moves a relationship (removes the live one, adds the new one), removes one it added by mistake, clears a value and removes a record with a child after reading its impact; a cascade without that reading is refused. The change set shows the removals, the removed rows say the assistant made them, and live data is unchanged. A colleague's change set is not found; its own submitted one refuses a removal.
 
 ### J54 — Ask in words
 

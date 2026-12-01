@@ -3367,7 +3367,7 @@
    "Stop offering XREF",
    "Stop offering XREF?"
   ],
-  "source": "frontend/src/features/model-editor/ConsumerApis.tsx:864",
+  "source": "frontend/src/features/model-editor/ConsumerApis.tsx:874",
   "section": "model",
   "commonContext": [
    "consumer",
@@ -3672,7 +3672,7 @@
   "labels": [
    "Block"
   ],
-  "source": "frontend/src/features/settings/AgentAccessPage.tsx:560",
+  "source": "frontend/src/features/settings/AgentAccessPage.tsx:576",
   "section": "administer",
   "commonContext": [
    "agent",

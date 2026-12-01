@@ -11,6 +11,8 @@ from uuid import uuid4
 
 import pytest
 from scenario import W1, W2, ok, refused
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import NullPool
 from test_j39_sign_in import _bearer
 from test_j40_authorization import _client
 from test_j42_approvals import _active, _decide, _policy, _publish
@@ -40,6 +42,10 @@ CHANGE_SET_TOOLS = {
     "set_field",
     "add_relation",
     "change_relation",
+    "clear_field",
+    "remove_relation",
+    "record_removal_impact",
+    "remove_record",
     "submit_change_set",
 }
 SCOPES = ("R", "G", "M", "D", "D.active", "Bown")
@@ -378,6 +384,10 @@ def test_an_assistant_stays_in_its_own_change_sets_and_its_persons_grants(world)
         },
         "add_relation": {**version, "relationTypeKey": "r", "fromObjectId": "a", "toObjectId": "b"},
         "change_relation": {**version, "id": "x", "expectedVersion": 1, "attributes": {}},
+        "clear_field": {**version, "id": "x", "attributeTypeKey": "k", "expectedVersion": 1},
+        "remove_relation": {**version, "id": "x", "expectedVersion": 1},
+        "remove_record": {**version, "objectType": world.key("R"), "id": "x", "expectedVersion": 1},
+        "record_removal_impact": {"objectType": world.key("R"), "id": "x"},
         "submit_change_set": version,
     }
     for tool, arguments in needs.items():
@@ -429,3 +439,230 @@ def test_reads_with_a_change_set_show_its_rows_and_the_model_it_is_pinned_to(wor
     pinned = _answer(world, token, "describe_type", **type_of, changeSetId=change_set["id"])
     assert added in {item["attributeTypeKey"] for item in live["attributes"]}
     assert added not in {item["attributeTypeKey"] for item in pinned["attributes"]}
+
+
+@pytest.mark.journey("J53.6")
+@pytest.mark.settings(**ON)
+@pytest.mark.structures("H", "H.rank", "K", "Bnn")
+def test_an_assistant_removes_only_inside_its_own_unsubmitted_change_set(world):
+    """Given live branches with a relationship and a value, a branch with more children than an
+    answer lists, and a person's assistant with a change set. The assistant moves a relationship
+    (removes the live one, adds the new one), removes one it added by mistake, clears a value and
+    removes the large branch after reading its impact (counts and a capped list, the full token); a
+    cascade without that token is refused. The change set's changes show the removals, the removed
+    rows say the assistant made them, and nothing live changed. A colleague's change set is not
+    found, a record type outside the grants is refused, and once submitted its own change set
+    refuses a removal."""
+    old, new, mistaken = (world.made("K", name) for name in ("Old K", "New K", "Mistaken K"))
+    branch = world.made("H", "Branch", values={"H.rank": 7})
+    live_relation = ok(world.relate("Bnn", branch["id"], old["id"]), 201)
+    big = world.made("H", "Big branch")
+    children = {world.made("H", f"Leaf {n}", parent=big["id"])["id"] for n in range(52)}
+    colleague = world.change_set()
+    person, _own, token = _contributor(world, "rune")
+    change_set = _started(world, token, "Move a relationship")
+    offered = set(_tools(world, token))
+    assert {"remove_record", "remove_relation", "clear_field", "record_removal_impact"} <= offered
+
+    held = {"workspace": W1, "objectType": world.key("H"), "id": branch["id"]}
+    shown = _answer(world, token, "read_record", **held)["relations"]["items"]
+    assert live_relation["id"] in {item["relation"]["id"] for item in shown}
+    removed = _written(
+        change_set,
+        _answer(
+            world,
+            token,
+            "remove_relation",
+            **_stage(change_set),
+            id=live_relation["id"],
+            expectedVersion=live_relation["version"],
+        ),
+    )
+    assert removed["removed"] == live_relation["id"]
+    moved, by_mistake = (
+        _written(
+            change_set,
+            _answer(
+                world,
+                token,
+                "add_relation",
+                **_stage(change_set),
+                relationTypeKey=world.key("Bnn"),
+                fromObjectId=branch["id"],
+                toObjectId=target["id"],
+            ),
+        )
+        for target in (new, mistaken)
+    )
+    _written(
+        change_set,
+        _answer(
+            world,
+            token,
+            "remove_relation",
+            **_stage(change_set),
+            id=by_mistake["id"],
+            expectedVersion=by_mistake["version"],
+        ),
+    )
+
+    cleared = _written(
+        change_set,
+        _answer(
+            world,
+            token,
+            "clear_field",
+            **_stage(change_set),
+            id=branch["id"],
+            attributeTypeKey=world.key("H.rank"),
+            expectedVersion=branch["version"],
+        ),
+    )
+    assert cleared["cleared"] == world.key("H.rank")
+    in_set = world.record("H", branch["id"], changeSetId=change_set["id"])
+    assert world.value(in_set, "H.rank") is None and in_set["origin"]["application"] == NAME
+
+    removal = {
+        **_stage(change_set),
+        "objectType": world.key("H"),
+        "id": big["id"],
+        "expectedVersion": big["version"],
+    }
+    refusal = _refusal(world, token, "remove_record", **removal)
+    assert refusal.startswith("OBJECT_HAS_DEPENDANTS:") and '"truncated": true' in refusal
+    assert len(refusal) < 20_000
+    unread = _refusal(world, token, "remove_record", **removal, cascade=True)
+    assert unread.startswith("DELETION_PREVIEW_REQUIRED:"), unread
+    impact = _answer(
+        world,
+        token,
+        "record_removal_impact",
+        changeSetId=change_set["id"],
+        objectType=world.key("H"),
+        id=big["id"],
+    )
+    assert impact["requiresCascade"] is True and impact["objectCount"] == 53
+    assert impact["truncated"] is True and "objectsToRetire" not in impact
+    assert len(impact["objectsToDelete"]) == 50
+    assert {item["id"] for item in impact["objectsToDelete"]} <= children
+    gone = _written(
+        change_set,
+        _answer(
+            world,
+            token,
+            "remove_record",
+            **removal,
+            cascade=True,
+            deletionPreviewToken=impact["deletionPreviewToken"],
+        ),
+    )
+    assert gone["removed"] == big["id"]
+
+    def changes_of(kind: str) -> list[dict]:
+        """Every change of a kind, read on with nextCursor as a long answer needs."""
+        found, cursor = [], None
+        while True:
+            more = {} if cursor is None else {"cursor": cursor}
+            page = _answer(
+                world, token, "change_set_changes", changeSetId=change_set["id"], kind=kind, **more
+            )
+            found += page["items"]
+            cursor = page.get("nextCursor")
+            if cursor is None:
+                return found
+
+    objects = changes_of("records")
+    assert {item["kind"] for item in objects} == {"removed", "changed"}
+    assert {item["objectId"] for item in objects if item["kind"] == "removed"} == (
+        children | {big["id"]}
+    )
+    relations = changes_of("relationships")
+    moves = {
+        (item["kind"], item["relationId"])
+        for item in relations
+        if item["relationTypeKey"] == world.key("Bnn")
+    }
+    assert moves == {("removed", live_relation["id"]), ("added", moved["id"])}
+
+    engine = create_engine(world.database, poolclass=NullPool)
+    with engine.connect() as connection:
+        for table, column, ids in (
+            ("change_set_objects", "object_id", {big["id"], *children}),
+            ("change_set_relations", "relation_id", {live_relation["id"]}),
+        ):
+            rows = connection.execute(
+                text(
+                    f"SELECT origin FROM {table} "
+                    f"WHERE change_set_id = :c AND is_deleted AND {column} = ANY(:ids)"
+                ),
+                {"c": change_set["id"], "ids": list(ids)},
+            ).all()
+            assert len(rows) == len(ids)
+            assert all(
+                row.origin["kind"] == "agent"
+                and row.origin["application"] == NAME
+                and row.origin["proposedBy"] == person["id"]
+                for row in rows
+            )
+    engine.dispose()
+
+    assert world.record("H", big["id"])["version"] == big["version"]
+    assert world.value(world.record("H", branch["id"]), "H.rank") == 7
+    live = ok(world.api.get(f"/relations/{live_relation['id']}", workspaceKey=W1))
+    assert live["version"] == live_relation["version"]
+    through_it = _changes(world, actorId=person["id"])
+    assert through_it and all(item.get("channel") == "mcp" for item in through_it)
+
+    elsewhere = _refusal(
+        world,
+        token,
+        "remove_record",
+        changeSetId=colleague["id"],
+        expectedChangeSetVersion=1,
+        objectType=world.key("H"),
+        id=branch["id"],
+        expectedVersion=branch["version"],
+    )
+    assert elsewhere == f"CHANGE_SET_NOT_FOUND: Change set '{colleague['id']}' not found"
+    _submitted(world, token, change_set)
+    frozen = _refusal(
+        world,
+        token,
+        "remove_record",
+        **_stage(change_set),
+        objectType=world.key("K"),
+        id=old["id"],
+        expectedVersion=old["version"],
+    )
+    assert frozen.startswith("CHANGE_SET_SUBMITTED:"), frozen
+
+
+@pytest.mark.journey("J53.6")
+@pytest.mark.settings(**ON)
+@pytest.mark.structures("H", "K")
+def test_an_assistant_cannot_remove_a_record_type_its_person_may_not_change(world):
+    """Given a person narrowed to one record type and their assistant's change set. Then removing
+    a record of another type, and reading what its removal would take, are refused as the routes
+    refuse them."""
+    other = world.made("K", "Not theirs")
+    _person, _own, token = _contributor(world, "sana", recordTypes=[world.key("H")])
+    change_set = _started(world, token, "Narrowed")
+    refused_removal = _refusal(
+        world,
+        token,
+        "remove_record",
+        **_stage(change_set),
+        objectType=world.key("K"),
+        id=other["id"],
+        expectedVersion=other["version"],
+    )
+    assert refused_removal.startswith("FORBIDDEN:") and "recordTypes" in refused_removal
+    impact = _refusal(
+        world,
+        token,
+        "record_removal_impact",
+        changeSetId=change_set["id"],
+        objectType=world.key("K"),
+        id=other["id"],
+    )
+    assert impact.startswith("FORBIDDEN:"), impact

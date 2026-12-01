@@ -2699,7 +2699,7 @@
   "labels": [
    "/api/v1/model-drafts/{draft_id}"
   ],
-  "source": "backend/app/management/routers/model_management.py:678",
+  "source": "backend/app/management/routers/model_management.py:691",
   "section": "use",
   "operationId": "remove_model_draft_api_v1_model_drafts__draft_id__delete",
   "summary": "Delete a model draft",
@@ -2819,7 +2819,7 @@
   "labels": [
    "/api/v1/model-drafts/{draft_id}/consumer-apis/{consumer_api}/example.json"
   ],
-  "source": "backend/app/management/routers/model_management.py:558",
+  "source": "backend/app/management/routers/model_management.py:564",
   "section": "use",
   "operationId": "get_model_draft_consumer_api_example_api_v1_model_drafts__draft_id__consumer_apis__consumer_api__example_json_get",
   "summary": "Get a draft consumer API's example message",
@@ -2834,7 +2834,7 @@
   "labels": [
    "/api/v1/model-drafts/{draft_id}/consumer-apis/{consumer_api}/openapi.json"
   ],
-  "source": "backend/app/management/routers/model_management.py:574",
+  "source": "backend/app/management/routers/model_management.py:587",
   "section": "use",
   "operationId": "get_model_draft_consumer_api_openapi_api_v1_model_drafts__draft_id__consumer_apis__consumer_api__openapi_json_get",
   "summary": "Get a draft consumer API's OpenAPI document",
@@ -2849,7 +2849,7 @@
   "labels": [
    "/api/v1/model-drafts/{draft_id}/undo"
   ],
-  "source": "backend/app/management/routers/model_management.py:592",
+  "source": "backend/app/management/routers/model_management.py:605",
   "section": "use",
   "operationId": "undo_model_draft_step_api_v1_model_drafts__draft_id__undo_post",
   "summary": "Undo a step",
@@ -2864,7 +2864,7 @@
   "labels": [
    "/api/v1/model-drafts/{draft_id}/redo"
   ],
-  "source": "backend/app/management/routers/model_management.py:605",
+  "source": "backend/app/management/routers/model_management.py:618",
   "section": "use",
   "operationId": "redo_model_draft_step_api_v1_model_drafts__draft_id__redo_post",
   "summary": "Redo a step",
@@ -2879,7 +2879,7 @@
   "labels": [
    "/api/v1/model-drafts/{draft_id}/profile"
   ],
-  "source": "backend/app/management/routers/model_management.py:618",
+  "source": "backend/app/management/routers/model_management.py:631",
   "section": "use",
   "operationId": "get_model_draft_profile_api_v1_model_drafts__draft_id__profile_get",
   "summary": "Read a draft's import profile",
@@ -2894,7 +2894,7 @@
   "labels": [
    "/api/v1/model-drafts/{draft_id}/canvas"
   ],
-  "source": "backend/app/management/routers/model_management.py:638",
+  "source": "backend/app/management/routers/model_management.py:651",
   "section": "use",
   "operationId": "get_model_draft_canvas_api_v1_model_drafts__draft_id__canvas_get",
   "summary": "Read a draft's canvas",
@@ -2909,7 +2909,7 @@
   "labels": [
    "/api/v1/model-drafts/{draft_id}/canvas"
   ],
-  "source": "backend/app/management/routers/model_management.py:648",
+  "source": "backend/app/management/routers/model_management.py:661",
   "section": "use",
   "operationId": "patch_model_draft_canvas_api_v1_model_drafts__draft_id__canvas_patch",
   "summary": "Arrange a draft's canvas",
@@ -2924,7 +2924,7 @@
   "labels": [
    "/api/v1/model-drafts/{draft_id}/compile"
   ],
-  "source": "backend/app/management/routers/model_management.py:690",
+  "source": "backend/app/management/routers/model_management.py:703",
   "section": "use",
   "operationId": "compile_model_draft_api_v1_model_drafts__draft_id__compile_post",
   "summary": "Compile a draft",
@@ -2939,7 +2939,7 @@
   "labels": [
    "/api/v1/model-drafts/{draft_id}/installation"
   ],
-  "source": "backend/app/management/routers/model_management.py:761",
+  "source": "backend/app/management/routers/model_management.py:774",
   "section": "use",
   "operationId": "install_model_draft_api_v1_model_drafts__draft_id__installation_post",
   "summary": "Install a draft as a release",
@@ -3135,7 +3135,7 @@
   "labels": [
    "/api/v1/objects/{object_type_key}/{object_id}/attributes/{attribute_type_key}"
   ],
-  "source": "backend/app/management/routers/attributes.py:120",
+  "source": "backend/app/management/routers/attributes.py:133",
   "section": "use",
   "operationId": "create_attribute_value_api_v1_objects__object_type_key___object_id__attributes__attribute_type_key__post",
   "summary": "Set an attribute value",
@@ -3150,7 +3150,7 @@
   "labels": [
    "/api/v1/objects/{object_type_key}/{object_id}/attributes/{attribute_type_key}"
   ],
-  "source": "backend/app/management/routers/attributes.py:127",
+  "source": "backend/app/management/routers/attributes.py:140",
   "section": "use",
   "operationId": "update_attribute_value_api_v1_objects__object_type_key___object_id__attributes__attribute_type_key__patch",
   "summary": "Change an attribute value",
@@ -3165,7 +3165,7 @@
   "labels": [
    "/api/v1/objects/{object_type_key}/{object_id}/attributes/{attribute_type_key}"
   ],
-  "source": "backend/app/management/routers/attributes.py:134",
+  "source": "backend/app/management/routers/attributes.py:147",
   "section": "use",
   "operationId": "remove_attribute_value_api_v1_objects__object_type_key___object_id__attributes__attribute_type_key__delete",
   "summary": "Remove an attribute value",

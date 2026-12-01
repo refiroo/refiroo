@@ -60,6 +60,11 @@ def set_channel(session: Session, channel: str) -> None:
     session.info[_CHANNEL] = channel
 
 
+def audit_channel_of(session: Session) -> str | None:
+    """What ``set_channel`` names for this session now, or no channel."""
+    return session.info.get(_CHANNEL)
+
+
 def audit_actor_of(session: Session) -> dict[str, Any]:
     """Who the session's audit entries name as their actor (0.12 Z4, D313), as the three
     columns: the caller whose writes the session makes (a request's, or a job step's requester),
@@ -83,7 +88,7 @@ def _name_actors(session: Session, _context: Any, _instances: Any) -> None:
     if not added:
         return
     actor = audit_actor_of(session)
-    channel = session.info.get(_CHANNEL)
+    channel = audit_channel_of(session)
     for item in added:
         item.channel = channel
         for column, value in actor.items():

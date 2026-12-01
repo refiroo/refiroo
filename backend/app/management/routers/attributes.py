@@ -71,6 +71,20 @@ def get_attribute_value(object_type_key: str, object_id: str, attribute_type_key
     return build_attribute_value_response(snapshot.model, row, item.version)
 
 
+def clear_change_set_attribute(session, change_set_id: str, object_type_key: str | None,
+                               object_id: str, attribute_type_key: str,
+                               expected_change_set_version: int, expected_version: int):
+    """A value cleared in a change set; the route's and the agent tool's one function. Commits."""
+    ensure_change_set_writable(session, change_set_id)
+    item = find_object(session, change_set_context(session, change_set_id), object_id, object_type_key)
+    if item is None:
+        raise api_error(404, "OBJECT_NOT_FOUND", f"Object '{object_id}' not found")
+    if attribute_type_key not in (item.attributes or {}):
+        raise api_error(404, "ATTRIBUTE_NOT_FOUND", f"Attribute '{attribute_type_key}' has no value on object '{object_id}'")
+    return delete_change_set_attribute(session, change_set_id, object_id, attribute_type_key,
+                                        expected_change_set_version, expected_version)
+
+
 def _write(object_type_key: str, object_id: str, attribute_type_key: str, payload: AttributeValueWrite,
            session, snapshot, *, delete: bool = False, require_absent: bool = False) -> Response | ObjectResponse:
     if payload.changeSetId:
@@ -78,18 +92,17 @@ def _write(object_type_key: str, object_id: str, attribute_type_key: str, payloa
         if payload.expectedChangeSetVersion is None:
             raise api_error(409, "CHANGE_SET_REQUIRED",
                             "expectedChangeSetVersion is required when targeting a change set")
+        if delete:
+            clear_change_set_attribute(session, change_set_id, object_type_key, object_id,
+                                       attribute_type_key, payload.expectedChangeSetVersion,
+                                       payload.expectedVersion)
+            return Response(status_code=204)
         ensure_change_set_writable(session, change_set_id)
         context = change_set_context(session, change_set_id)
         item = find_object(session, context, object_id, object_type_key)
         if item is None:
             raise api_error(404, "OBJECT_NOT_FOUND", f"Object '{object_id}' not found")
         present = attribute_type_key in (item.attributes or {})
-        if delete:
-            if not present:
-                raise api_error(404, "ATTRIBUTE_NOT_FOUND", f"Attribute '{attribute_type_key}' has no value on object '{object_id}'")
-            delete_change_set_attribute(session, change_set_id, object_id, attribute_type_key,
-                                   payload.expectedChangeSetVersion, payload.expectedVersion)
-            return Response(status_code=204)
         if require_absent and present:
             raise api_error(409, "ATTRIBUTE_ALREADY_EXISTS", f"Attribute '{attribute_type_key}' already has a value on object '{object_id}'")
         if not require_absent and not present:

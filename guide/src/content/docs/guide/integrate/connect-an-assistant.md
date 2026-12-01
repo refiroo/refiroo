@@ -40,7 +40,7 @@ With Work in change sets, ask the assistant to create a change set, make the int
 
 Open that change set in refiroo. Review the changed records and relationships, including anything marked **Prepared by an assistant**. Correct or remove unwanted changes. An edit withdraws a submission; submit again when the approval rule requires another person. Publish only after the ordinary review. Follow [Prepare and publish a change set](/docs/guide/use/prepare-and-publish-a-change-set/) for that browser task.
 
-If validation fails, have the assistant use the returned code and diagnostics to fix it. If a version moved, reread before another write. If an unwanted row needs removing, a person must do that: MCP offers no removal tool.
+If validation fails, have the assistant use the returned code and diagnostics to fix it. If a version moved, reread before another write. If an unwanted row needs removing, the assistant can remove it from its own change set before submitting. Once submitted, only a person can edit it; that edit withdraws the submission.
 
 ## 5. End or revoke the connection
 

@@ -4,8 +4,9 @@ A tool names the action group it needs; one the caller lacks is not listed, and 
 (hide, never disable). A tool that names a workspace refuses one the caller cannot read in the words of
 one that does not exist. Every tool calls what its route calls, so authorization and paging are the
 API's, and answers in its route's shape. Each consumer API definition adds a tool of its own
-(``engine/agent_access/lookup``). Eleven change-set tools write into a change set the caller created
-and nothing else (AG-D26, AG-D27): a change reaches live data only when a person approves it.
+(``engine/agent_access/lookup``). Fifteen change-set tools work in a change set the caller created and
+nothing else (AG-D26, AG-D27): a change, a removal included (AG-D39), reaches live data only when a
+person approves it.
 """
 
 import json
@@ -25,14 +26,19 @@ from ..engine.agent_access import lookup
 from ..engine.authorization.catalogue import GROUPS
 from ..engine.authorization.permissions import Permissions
 from ..engine.change_sets import approvals
-from ..engine.change_sets.records import patch_change_set_attribute
+from ..engine.change_sets.records import (
+    delete_change_set_object,
+    delete_change_set_relation,
+    patch_change_set_attribute,
+    read_change_set_object_deletion_impact,
+)
 from ..engine.identity.authentication import Principal
 from ..engine.model.consumer_definitions import consumer_apis
 from ..engine.model.registry import ModelSnapshot, resolve_model_snapshot, resolve_request_model
 from ..engine.reads import changes
 from ..engine.reads.snapshot_reads import change_set_context
 from ..engine.records.rules import get_application, get_object_type
-from ..errors import api_error
+from ..errors import ApiError, api_error
 from ..models.commands import ObjectCreate, ObjectUpdate, RelationCreate, RelationUpdate
 from ..models.database import ChangeSet, ModelRelease, Workspace
 from ..models.queries import ModelQuery
@@ -42,6 +48,7 @@ from .projections.home import created_by
 from .projections.mapping import coverage, open_mapping_read
 from .projections.model_metadata import build_application_responses, build_object_type_responses
 from .projections.model_query import query_objects
+from .routers.attributes import clear_change_set_attribute
 from .routers.change_sets import (
     change_set_response,
     new_change_set,
@@ -101,6 +108,9 @@ class Tool:
     whole: bool = False
     # The action of a tool that writes (AG-D28): it runs once, as this action, and commits itself.
     writes: str | None = None
+    # The action a read checks the caller's grants as, as its route does (needs the writer set); a
+    # read, so it commits nothing and keeps the read-only annotation and the size cut-down.
+    checks: str | None = None
 
     def offered_to(self, permissions: Permissions) -> bool:
         return self.group is None or permissions.allows_anywhere(self.group)
@@ -578,6 +588,90 @@ def _change_relation(call: Call, arguments: dict[str, Any]) -> dict[str, Any]:
     return {"id": row.relation_id, "version": row.version, "changeSetVersion": item.version}
 
 
+def _clear_field(call: Call, arguments: dict[str, Any]) -> dict[str, Any]:
+    item = _own_change_set(call, arguments["changeSetId"])
+    row = clear_change_set_attribute(
+        call.session,
+        item.id,
+        None,
+        arguments["id"],
+        arguments["attributeTypeKey"],
+        arguments["expectedChangeSetVersion"],
+        arguments["expectedVersion"],
+    )
+    return {
+        "id": row.object_id,
+        "cleared": arguments["attributeTypeKey"],
+        "version": row.version,
+        "changeSetVersion": item.version,
+    }
+
+
+_IMPACT_LISTED = 50
+
+
+def _capped_impact(impact: dict[str, Any]) -> dict[str, Any]:
+    """An impact as an assistant reads it: the counts, at most ``_IMPACT_LISTED`` of each list, the
+    retire list only when it differs from the delete list, ``truncated`` when a list was cut. The
+    ``deletionPreviewToken`` still covers the whole set (AG5)."""
+    shown = dict(impact)
+    cut = False
+    retire = shown.pop("objectsToRetire", None)
+    for key in ("objectsToDelete", "relationshipsToRemove"):
+        listed = shown.get(key) or []
+        cut = cut or len(listed) > _IMPACT_LISTED
+        shown[key] = listed[:_IMPACT_LISTED]
+    if retire is not None and retire != impact.get("objectsToDelete"):
+        cut = cut or len(retire) > _IMPACT_LISTED
+        shown["objectsToRetire"] = retire[:_IMPACT_LISTED]
+    if cut:
+        shown["truncated"] = True
+    return shown
+
+
+def _remove_record(call: Call, arguments: dict[str, Any]) -> dict[str, Any]:
+    item = _own_change_set(call, arguments["changeSetId"])
+    try:
+        delete_change_set_object(
+            call.session,
+            item.id,
+            arguments["objectType"],
+            arguments["id"],
+            arguments["expectedChangeSetVersion"],
+            arguments["expectedVersion"],
+            cascade=arguments.get("cascade", False),
+            deletion_preview=arguments.get("deletionPreviewToken"),
+        )
+    except ApiError as refusal:
+        if refusal.code != "OBJECT_HAS_DEPENDANTS" or not isinstance(refusal.details, dict):
+            raise
+        raise api_error(
+            refusal.status, refusal.code, refusal.message, _capped_impact(refusal.details)
+        ) from None
+    return {"removed": arguments["id"], "changeSetVersion": item.version}
+
+
+def _remove_relation(call: Call, arguments: dict[str, Any]) -> dict[str, Any]:
+    item = _own_change_set(call, arguments["changeSetId"])
+    delete_change_set_relation(
+        call.session,
+        item.id,
+        arguments["id"],
+        arguments["expectedChangeSetVersion"],
+        arguments["expectedVersion"],
+    )
+    return {"removed": arguments["id"], "changeSetVersion": item.version}
+
+
+def _record_removal_impact(call: Call, arguments: dict[str, Any]) -> dict[str, Any]:
+    item = _own_change_set(call, arguments["changeSetId"])
+    return _capped_impact(
+        read_change_set_object_deletion_impact(
+            call.session, item.id, arguments["objectType"], arguments["id"]
+        )
+    )
+
+
 def _submit_change_set(call: Call, arguments: dict[str, Any]) -> dict[str, Any]:
     item = _own_change_set(call, arguments["changeSetId"])
     submission = approvals.submit(
@@ -601,7 +695,7 @@ def _schema(required: tuple[str, ...], **properties: Any) -> dict[str, Any]:
 
 _TEXT = {"type": "string"}
 _VERSION = {"type": "integer", "minimum": 1}
-# A value is set, never cleared: nothing is removed through a tool (AG-D32).
+# A value is set here, never cleared with null: clear_field clears one, in a change set (AG-D39).
 _VALUE = {"not": {"type": "null"}}
 _CHANGE_SET = {
     **_TEXT,
@@ -958,6 +1052,77 @@ TOOLS: tuple[Tool, ...] = (
             attributes=_RELATION_ATTRIBUTES,
         ),
         _change_relation,
+        group=CHANGE_SETS,
+        writes="records.write",
+    ),
+    Tool(
+        "clear_field",
+        "Clear one value of a record in one of your change sets. It is a change in the change set, "
+        "which reaches live data only when a person approves it.",
+        _schema(
+            (
+                "changeSetId",
+                "expectedChangeSetVersion",
+                "id",
+                "attributeTypeKey",
+                "expectedVersion",
+            ),
+            **_ON_CHANGE_SET,
+            id=_TEXT,
+            attributeTypeKey=_TEXT,
+            expectedVersion=_RECORD_VERSION,
+        ),
+        _clear_field,
+        group=CHANGE_SETS,
+        writes="records.write",
+    ),
+    Tool(
+        "remove_relation",
+        "Remove a relationship in one of your change sets: one you added there is taken out of it, "
+        "a live one is recorded as removed. It is a change in the change set, which reaches live "
+        "data only when a person approves it.",
+        _schema(
+            ("changeSetId", "expectedChangeSetVersion", "id", "expectedVersion"),
+            **_ON_CHANGE_SET,
+            id=_TEXT,
+            expectedVersion={**_VERSION, "description": "The relationship's version as last read"},
+        ),
+        _remove_relation,
+        group=CHANGE_SETS,
+        writes="records.write",
+    ),
+    Tool(
+        "record_removal_impact",
+        "What removing a record in one of your change sets would take with it: the counts, up to 50 "
+        "children and 50 relationships (truncated says a list was cut), and the "
+        "deletionPreviewToken, which covers all of them, that remove_record needs for cascade. "
+        "Removes nothing.",
+        _schema(
+            ("changeSetId", "objectType", "id"),
+            changeSetId=_CHANGE_SET,
+            objectType=_TEXT,
+            id=_TEXT,
+        ),
+        _record_removal_impact,
+        group=CHANGE_SETS,
+        checks="records.write",
+    ),
+    Tool(
+        "remove_record",
+        "Remove a record in one of your change sets: one you added there is taken out of it, a live "
+        "one is recorded as removed. A record with children or relationships is refused until you "
+        "read record_removal_impact and pass cascade true with its deletionPreviewToken. It is a "
+        "change in the change set, which reaches live data only when a person approves it.",
+        _schema(
+            ("changeSetId", "expectedChangeSetVersion", "objectType", "id", "expectedVersion"),
+            **_ON_CHANGE_SET,
+            objectType=_TEXT,
+            id=_TEXT,
+            expectedVersion=_RECORD_VERSION,
+            cascade={"type": "boolean"},
+            deletionPreviewToken=_TEXT,
+        ),
+        _remove_record,
         group=CHANGE_SETS,
         writes="records.write",
     ),

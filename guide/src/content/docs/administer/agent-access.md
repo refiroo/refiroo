@@ -57,7 +57,7 @@ With **Work in change sets**, an assistant can:
 - Read its changes and validation problems, correct them and validate again.
 - Submit the change set for publication and read a decision's comment if it is sent back.
 
-It works only in change sets created by its own person or client. A person's existing change set counts; a colleague's is reported as not found. It cannot remove records or relationships, clear field values, withdraw a submission, discard a change set, run batches, reshape a model or choose a release. A submitted change set is frozen to the assistant. Browse alone grants none of the preparation tools.
+It works only in change sets created by its own person or client. A person's existing change set counts; a colleague's is reported as not found. It may remove records and relationships or clear field values only in its own change set before submission. It cannot withdraw a submission, discard a change set, run batches, reshape a model or choose a release. A submitted change set is frozen to the assistant. Browse alone grants none of the preparation tools.
 
 Writes check the current versions. If someone changed the work meanwhile, the assistant must read the new version before deciding what to do; it cannot silently overwrite it. Validation failures and permission refusals still apply.
 
