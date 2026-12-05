@@ -5,6 +5,7 @@ import os
 import pwd
 import signal
 import subprocess
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -58,9 +59,23 @@ def test_a_load_counts_only_when_it_applied_without_a_refusal():
     assert _reached(True, True, {}, [_job("import", state="running")])[0]["load"] == (False, True)
 
 
+def _started(session):
+    """A process whose command line names ``session``, returned once it does: Linux fills in a new
+    process's command line a moment after Popen returns, and a stop in that moment rightly finds no
+    session and leaves the process alone."""
+    from app.engine.tasks.agent.run import _command_of
+
+    process = subprocess.Popen(["sh", "-c", f"sleep 30; : {session}"], start_new_session=True)
+    deadline = time.monotonic() + 5
+    while session not in _command_of(process.pid):
+        assert time.monotonic() < deadline, "the process never named its session"
+        time.sleep(0.01)
+    return process
+
+
 def test_a_session_left_by_a_stopped_worker_is_ended_and_another_process_is_not():
     session = "5f1c0f7e-left-behind"
-    left = subprocess.Popen(["sh", "-c", f"sleep 30; : {session}"], start_new_session=True)
+    left = _started(session)
     other = subprocess.Popen(["sleep", "30"], start_new_session=True)
     try:
         _stop_earlier({"pid": other.pid, "session": session})
@@ -73,6 +88,7 @@ def test_a_session_left_by_a_stopped_worker_is_ended_and_another_process_is_not(
         other.wait()
         if left.poll() is None:
             left.kill()
+            left.wait()
 
 
 def test_stopping_a_session_in_an_image_without_ps_ends_it_and_never_raises(monkeypatch):
@@ -90,13 +106,14 @@ def test_stopping_a_session_in_an_image_without_ps_ends_it_and_never_raises(monk
     # A process this machine can name without ps (/proc) is ended the same way.
     if Path("/proc/self/cmdline").exists():
         session = "5f1c0f7e-proc"
-        left = subprocess.Popen(["sh", "-c", f"sleep 30; : {session}"], start_new_session=True)
+        left = _started(session)
         try:
             _stop_earlier({"pid": left.pid, "session": session})
             assert left.wait(timeout=5) == -signal.SIGTERM
         finally:
             if left.poll() is None:
                 left.kill()
+                left.wait()
 
 
 def test_the_persons_words_are_the_last_argument_after_the_end_of_the_options(
