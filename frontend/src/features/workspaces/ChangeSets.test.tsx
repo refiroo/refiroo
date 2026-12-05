@@ -392,6 +392,7 @@ describe("the banner of a change set under another model version than live data 
   const older = { ...baseChangeSet, modelReleaseId: olderRelease.id, modelReleaseVersion: "0.6.0", version: 7 };
   const mismatched = () => {
     vi.spyOn(api, "workspace").mockResolvedValue({ key: "west", label: "West office" } as never);
+    vi.spyOn(api, "jobs").mockResolvedValue({ items: [], nextCursor: null } as never);
     return vi.spyOn(workspaceContext, "useWorkspaceData").mockReturnValue({
       permissions: permissionsFixture("west"),
       api,

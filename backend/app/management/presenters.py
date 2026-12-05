@@ -564,6 +564,7 @@ def job_responses(session: Session, jobs: list[Job]) -> list[JobResponse]:
             modelReleaseId=releases[job.model_release_id],
             state=job.state,
             stage=job.stage,
+            step=(job.report or {}).get("step") if job.state == "running" else None,
             progress=JobProgress(total=job.total, processed=job.processed),
             counts=JobCounts(**job.counts),
             result=job.result,

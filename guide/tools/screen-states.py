@@ -12,6 +12,10 @@ Everything goes through the public API as the reference administrator; nothing i
   approval-scenario     switch approval on (second person on, so the submitter submits), put Davos Platz's Height back to 1540.192 and open a
                         fresh change set "Guide approval example" (Height 1540.2), validated and submitted
   approval-second-on / approval-second-off / approval-off   the workspace's approval policy
+  banner-move-running / banner-move-ready / banner-move-off   the banner's change set (banner-mismatch-on first) with its move
+                        previewed: running holds the preview on its first step (a lock of at most 100 seconds on the table
+                        of job items, taken through docker exec psql) after starting it, ready releases the lock and waits
+                        for the preview to wait for confirmation, off ends the lock, cancels the job and deletes the workspace
   draft-ghost <name> / draft-ghost-off <name>   the deliberate error in a model draft: a column ghost-field in the
                         Municipalities view of Network (as a person would add it in the draft's JSON), and its removal
   draft-delete <name>   delete the newest model draft of that name (a draft nobody installs)
@@ -486,13 +490,15 @@ def jobs_release(a):
 
 
 def job_id(a, kind):
+    kind, _, state = kind.partition(":")
+    state = state or "completed"
     jobs = [
         j
         for j in a.call("GET", "/api/v1/jobs?pageSize=100")["items"]
-        if j["kind"] == kind and j["state"] == "completed"
+        if j["kind"] == kind and j["state"] == state
     ]
     if not jobs:
-        sys.exit(f"no completed {kind} job")
+        sys.exit(f"no {state} {kind} job")
     print(max(jobs, key=lambda j: j["createdAt"])["id"])
 
 
@@ -751,6 +757,79 @@ def banner_mismatch_on(a):
     )
 
 
+BANNER_HOLD = "ui2-hold"
+
+
+def _banner_change_set(a):
+    items = a.call("GET", f"/api/v1/workspaces/{BANNER_WS}/change-sets?pageSize=100")["items"]
+    return [c for c in items if c["name"] == BANNER_CHANGE_SET][0]
+
+
+def _banner_unhold():
+    _psql(
+        f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%{BANNER_HOLD}%' AND pid <> pg_backend_pid()"
+    )
+
+
+def _banner_job(a, change_set_id):
+    page = a.call("GET", f"/api/v1/jobs?changeSetId={change_set_id}&kind=migration&pageSize=1")
+    return page["items"][0] if page["items"] else None
+
+
+def banner_move_running(a):
+    """The banner's change set, its move started and held on the preview's first step: a transaction locks the
+    table of job items (at most 100 seconds; banner-move-ready or banner-move-off ends it earlier)."""
+    import subprocess
+    import time
+
+    sql = (
+        f"/* {BANNER_HOLD} */ BEGIN; SET LOCAL idle_in_transaction_session_timeout='120s'; "
+        "LOCK TABLE job_items IN SHARE ROW EXCLUSIVE MODE; SELECT pg_sleep(100); ROLLBACK;"
+    )
+    subprocess.Popen(DB + ["-c", sql], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(30):
+        time.sleep(1)
+        if _psql(f"SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%{BANNER_HOLD}%' AND pid <> pg_backend_pid()") != "0":
+            break
+    else:
+        sys.exit("the lock was not taken")
+    change_set = _banner_change_set(a)
+    job = a.call(
+        "POST",
+        f"/api/v1/change-sets/{change_set['id']}/model-migrations",
+        {"expectedChangeSetVersion": change_set["version"]},
+    )
+    for _ in range(30):
+        job = a.call("GET", f"/api/v1/jobs/{job['id']}")
+        if job["state"] == "running" and job.get("step"):
+            return
+        time.sleep(1)
+    sys.exit("the preview did not start")
+
+
+def banner_move_ready(a):
+    import time
+
+    _banner_unhold()
+    change_set = _banner_change_set(a)
+    for _ in range(60):
+        job = _banner_job(a, change_set["id"])
+        if job and job["state"] == "awaiting_confirmation":
+            return
+        time.sleep(1)
+    sys.exit("the preview did not wait for confirmation")
+
+
+def banner_move_off(a):
+    _banner_unhold()
+    for w in a.call("GET", "/api/v1/workspaces?pageSize=100")["items"]:
+        if w["key"] == BANNER_WS:
+            job = _banner_job(a, _banner_change_set(a)["id"])
+            if job and job["state"] in ("queued", "running", "awaiting_confirmation"):
+                a.call("POST", f"/api/v1/jobs/{job['id']}/cancel")
+    _banner_workspace_delete(a)
+
+
 def hierarchy_change_set(a):
     name = "C10 hierarchy screenshot preparation"
     if not any(
@@ -784,6 +863,9 @@ STATES = {
     "keep-break-off": keep_break_off,
     "banner-mismatch-on": banner_mismatch_on,
     "banner-mismatch-off": _banner_workspace_delete,
+    "banner-move-running": banner_move_running,
+    "banner-move-ready": banner_move_ready,
+    "banner-move-off": banner_move_off,
     "approver-account": approver_account,
     "contributor-account": contributor_account,
     "hierarchy-change-set": hierarchy_change_set,

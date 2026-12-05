@@ -7,7 +7,14 @@ import { useWorkspaceData } from "@/state/WorkspaceDataContext";
 import { useMe } from "@/state/useMe";
 import { holds } from "@/state/permissions";
 import { allowNavigation } from "@/routing/navigationGuard";
-import type { ApprovalPolicy, ChangeSet, ChangeSetValidation, ModelReleaseSummary } from "@/types";
+import type { ApprovalPolicy, ChangeSet, ChangeSetValidation, Job, ModelReleaseSummary } from "@/types";
+import {
+  ChangeSetMigration,
+  holdsChangeSet,
+  migrationWords,
+  stoppedPreview,
+  useChangeSetMigration,
+} from "./ChangeSetMigration";
 import { Notice } from "@/ui/Notice";
 import { StatusPill } from "@/ui/StatusPill";
 import { InlineError } from "@/ui/InlineError";
@@ -513,6 +520,12 @@ export function ChangeSetActions({
     changeSet && activeModelReleaseId && activeModelReleaseId !== changeSet.modelReleaseId
       ? changeSet.workspaceKey
       : undefined;
+  // The change set's own migration job (UI2): shown in the banner in place of the cards while it holds the change set.
+  const {
+    job: migrationJob,
+    setJob: setMigrationJob,
+    loaded: migrationLoaded,
+  } = useChangeSetMigration(changeSet?.id, Boolean(mismatchedWorkspace), () => void refresh?.());
   // The workspace's label for the offer to move it to the change set's release (D85).
   const [workspaceLabel, setWorkspaceLabel] = useState<string>();
   useEffect(() => {
@@ -582,8 +595,14 @@ export function ChangeSetActions({
   const modelMismatch = Boolean(activeModelReleaseId && activeModelReleaseId !== current.modelReleaseId);
   // The label names the live release by key and version; the direction chips and the sentence say the version.
   const liveVersion = activeModelReleaseLabel?.slice(activeModelReleaseLabel.lastIndexOf(" ") + 1);
-  const showUpdateCard = Boolean(canMove && onMigrationStarted);
-  const showMoveCard = Boolean(migrates && onMigrationStarted);
+  const migrationHolds = holdsChangeSet(migrationJob);
+  // Until the change set's job has been read, neither a card nor Discard is offered: a quick click would start a second job.
+  const migrationFree = !modelMismatch || (migrationLoaded && !migrationHolds);
+  const stopped = migrationFree
+    ? stoppedPreview(migrationJob, { live: activeModelReleaseId, changeSet: current.modelReleaseId })
+    : undefined;
+  const showUpdateCard = Boolean(canMove && onMigrationStarted && migrationFree);
+  const showMoveCard = Boolean(migrates && onMigrationStarted && migrationFree);
   const validationPassed = Boolean(validation?.result.valid && validation.version === current.version);
   // Approval (0.12 A3): a submitted change set waits; publishing directly is refused when approval is
   // required and this person cannot approve their own (or any) submission, so only Submit is offered.
@@ -717,6 +736,18 @@ export function ChangeSetActions({
       } catch (refreshCause) {
         setError(`${asSentence(cause)} ${errorMessage(refreshCause)}`);
       }
+    } finally {
+      setPending(false);
+    }
+  }
+  /** Cancels the change set's migration job from the banner (UI2-D2); the stream reports it stopped. */
+  async function cancelMigration(job: Job) {
+    setPending(true);
+    setError("");
+    try {
+      setMigrationJob(await api.cancelJob(job.id));
+    } catch (cause) {
+      setError(errorMessage(cause));
     } finally {
       setPending(false);
     }
@@ -891,13 +922,17 @@ export function ChangeSetActions({
                         setRenaming(current.name ?? "");
                       },
                     },
-                    {
-                      id: "discard",
-                      label: "Discard",
-                      tone: "danger",
-                      disabled: pending,
-                      onAction: () => setConfirm("discard"),
-                    },
+                    ...(!migrationFree
+                      ? []
+                      : [
+                          {
+                            id: "discard",
+                            label: "Discard",
+                            tone: "danger" as const,
+                            disabled: pending,
+                            onAction: () => setConfirm("discard"),
+                          },
+                        ]),
                   ]}
                 />
               </>
@@ -942,12 +977,35 @@ export function ChangeSetActions({
           <section className="model-mismatch" aria-label="Model version mismatch">
             <div className="model-mismatch-head">
               <div className="model-mismatch-title">
-                <strong>This change set cannot be published yet</strong>
-                <p>
-                  {works
-                    ? "It was made under a different model version than live data. Bring the two onto the same version, then publish."
-                    : "It was made under a different model version than live data. The people working on it can update it to the live version or discard it."}
-                </p>
+                {migrationHolds ? (
+                  <>
+                    <strong>
+                      {
+                        migrationWords(migrationJob, {
+                          live: liveVersion,
+                          changeSet: current.modelReleaseVersion,
+                        }).title
+                      }
+                    </strong>
+                    <p>
+                      {
+                        migrationWords(migrationJob, {
+                          live: liveVersion,
+                          changeSet: current.modelReleaseVersion,
+                        }).text
+                      }
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <strong>This change set cannot be published yet</strong>
+                    <p>
+                      {works
+                        ? "It was made under a different model version than live data. Bring the two onto the same version, then publish."
+                        : "It was made under a different model version than live data. The people working on it can update it to the live version or discard it."}
+                    </p>
+                  </>
+                )}
               </div>
               <div className="model-mismatch-versions" role="group" aria-label="Model versions">
                 <div className="model-version change-set">
@@ -965,6 +1023,22 @@ export function ChangeSetActions({
                 </div>
               </div>
             </div>
+            {migrationHolds && (
+              <ChangeSetMigration
+                job={migrationJob}
+                changeSetVersion={current.modelReleaseVersion}
+                liveVersion={liveVersion}
+                works={works}
+                pending={pending}
+                onReview={onMigrationStarted}
+                onCancel={(job) => void cancelMigration(job)}
+              />
+            )}
+            {stopped && (
+              <p className="model-mismatch-stopped" role="status">
+                {stopped}
+              </p>
+            )}
             {works && (showUpdateCard || showMoveCard) && (
               <div className="model-mismatch-paths">
                 {showUpdateCard && (
@@ -1012,7 +1086,7 @@ export function ChangeSetActions({
                 )}
               </div>
             )}
-            {works && !waiting && (
+            {works && !waiting && migrationFree && (
               <div className="model-mismatch-foot">
                 Don’t need these changes?
                 <button

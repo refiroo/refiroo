@@ -2808,11 +2808,13 @@ button.history-line:hover {
   font-weight: 500;
   white-space: nowrap;
 }
-.model-mismatch-path.update .model-mismatch-direction {
+.model-mismatch-path.update .model-mismatch-direction,
+.model-mismatch-job.update .model-mismatch-direction {
   background: var(--state-selected);
   color: var(--state-selected-text);
 }
-.model-mismatch-path.move .model-mismatch-direction {
+.model-mismatch-path.move .model-mismatch-direction,
+.model-mismatch-job.move .model-mismatch-direction {
   background: var(--context-publication-surface);
   color: var(--context-publication-text);
 }
@@ -2826,6 +2828,100 @@ button.history-line:hover {
 .model-mismatch-path.move .secondary {
   border-color: var(--context-publication-line);
   color: var(--context-publication-text);
+}
+/* The change set's own migration job (UI2): the job in place of the two cards. */
+.model-mismatch-job {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--state-selected-line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+}
+.model-mismatch-job.move {
+  border-color: var(--context-publication-line);
+}
+.model-mismatch-job.ready {
+  border-color: var(--context-live-marker);
+}
+.model-mismatch-job-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.model-mismatch-job h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-md);
+}
+.model-mismatch-job .model-mismatch-direction {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.model-mismatch-job-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.model-mismatch-job.move .secondary {
+  border-color: var(--context-publication-line);
+  color: var(--context-publication-text);
+}
+.model-mismatch-job .job-progress,
+.migration-running .job-progress {
+  max-width: none;
+  margin-bottom: 0;
+}
+.model-mismatch-stopped {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.migration-state {
+  padding: 1px 9px;
+  border-radius: 99px;
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+.migration-state.run {
+  background: var(--state-selected);
+  color: var(--state-selected-text);
+}
+.migration-state.ok {
+  background: var(--status-success-surface);
+  color: var(--status-success-text);
+}
+.migration-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.migration-chip {
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.migration-chip.changes {
+  background: var(--context-change-set-surface);
+  color: var(--context-change-set-text);
+}
+.migration-chip.clear {
+  background: var(--context-live-surface);
+  color: var(--context-live-text);
+}
+.migration-chip.refused {
+  background: var(--status-error-surface);
+  color: var(--status-error-text);
 }
 .model-mismatch-foot {
   display: flex;

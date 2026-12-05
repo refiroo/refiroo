@@ -31,6 +31,13 @@ export interface ConsumerApiIndexPage {
 export type JobState =
   "queued" | "running" | "awaiting_confirmation" | "completed" | "failed" | "cancelled" | "expired";
 
+/** A step of a running migration: a preview's are converting, overlaying, checking and listing. */
+export interface JobStep {
+  key: string;
+  number: number;
+  of: number;
+}
+
 /** A job (`GET /api/v1/jobs`): `result` says whether every item applied. */
 export interface Job {
   id: string;
@@ -52,6 +59,8 @@ export interface Job {
   changeSetId: string | null;
   state: JobState;
   stage: string | null;
+  /** The step a running migration is on (0.17 UI2); null when it is not running and for other jobs. */
+  step?: JobStep | null;
   progress: { total: number | null; processed: number };
   counts: {
     applied: number;

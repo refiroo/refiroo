@@ -25,6 +25,7 @@
       "modelReleaseId": "00000000-0000-4000-8000-000000000005",
       "state": "completed",
       "stage": null,
+      "step": null,
       "progress": {
         "total": 2,
         "processed": 2

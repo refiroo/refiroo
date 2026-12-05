@@ -27,6 +27,17 @@ class JobProgress(BaseModel):
     processed: int
 
 
+class JobStep(BaseModel):
+    """The step a running migration job is on: ``key`` names it (a preview's are
+    ``converting``, ``overlaying``, ``checking`` and ``listing``; an execution's are
+    ``converting``, ``applying`` and, with a change set, ``publishing``), ``number`` is its place
+    among the job's ``of`` steps."""
+
+    key: str
+    number: int
+    of: int
+
+
 class JobCounts(BaseModel):
     """Items by status, and applied items by action."""
 
@@ -603,6 +614,12 @@ class JobResponse(BaseModel):
         "queued", "running", "awaiting_confirmation", "completed", "failed", "cancelled", "expired"
     ]
     stage: str | None
+    step: JobStep | None = Field(
+        default=None,
+        description="The step a running migration job is on, from the job's own steps; null when "
+        "the job is not running and for other jobs. A migration checks the whole set in a few "
+        "steps in the database, so ``progress`` has no total until it ends",
+    )
     progress: JobProgress
     counts: JobCounts
     result: Literal["applied", "partial", "rejected"] | None

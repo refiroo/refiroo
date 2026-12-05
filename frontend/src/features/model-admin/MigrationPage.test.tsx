@@ -144,6 +144,24 @@ describe("MigrationPage (0.11 V1)", () => {
     } as never);
   });
 
+  it("shows a running preview as the job bar with its step and where to find it again", async () => {
+    vi.mocked(api.changeSet).mockResolvedValue({ id: "cs-1", name: "Spring reshelving", version: 7 } as never);
+    show(
+      job(
+        {},
+        {
+          state: "running",
+          step: { key: "checking", number: 3, of: 4 },
+          changeSetId: "cs-1",
+          parameters: { targetReleaseId: "lib-3", typeMappings: [], changeSetId: "cs-1" },
+        },
+      ),
+    );
+    expect(await screen.findByText("Step 3 of 4 · Checking every record")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Preview steps" })).toHaveAttribute("value", "2.5");
+    expect(screen.getByText(/the change set shows where the preview is/)).toBeInTheDocument();
+  });
+
   it("confirms with the reviewed versions only once the loss is accepted", async () => {
     vi.mocked(api.confirmMigration).mockResolvedValue(job({}, { state: "queued", confirmedAt: "now" }));
     show(job({ conversion: 1, loss: 2 }));

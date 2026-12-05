@@ -642,9 +642,11 @@ def test_base_0_7_wp12_openapi_document_is_locked():
     # `get-api-v1-action-groups.json` operation count) it follows; no path or schema changed.
     # Re-baselined for 0.17.3 OT1 (additive): `objectType` on a draft consumer API's `schema.json` and
     # `example.json`, their `400 UNKNOWN_OBJECT_TYPE` and the reference text that names them.
+    # Re-baselined for 0.17.3 UI2 (additive): `step` on a job (`JobStep`: `key`, `number`, `of`, null unless
+    # a migration is running) and `changeSetId` on `GET /jobs`, with the reference text that names them.
     canonical_schema = json.dumps(app.openapi(), sort_keys=True, separators=(",", ":"))
     assert hashlib.sha256(canonical_schema.encode()).hexdigest() == (
-        "ec94a557178365dd0ba1f797d87dd9c8ad5c1bdac49ac97cbd590f7b12a3faa8"
+        "0e545d008d78ad6e9c5cbf4ca9e7af4461a30b074311e7b681aaea14010e7b5c"
     )
 
 

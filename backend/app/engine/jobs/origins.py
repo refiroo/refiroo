@@ -161,6 +161,7 @@ def grouped_page(
     origin: tuple[str, str] | None,
     page: PageRequest,
     page_size: int,
+    change_set_id: str | None = None,
 ) -> tuple[Page[Any], dict[int, Job]]:
     """The jobs one row per origin and one per job without one, newest activity first, and the
     newest job of each row. Counts are of the jobs the filters leave."""
@@ -177,6 +178,8 @@ def grouped_page(
         statement = statement.where(Job.state == state)
     if origin is not None:
         statement = statement.where(and_(origin_kind == origin[0], origin_id == origin[1]))
+    if change_set_id is not None:
+        statement = statement.where(Job.change_set_id == change_set_id)
     tagged = statement.subquery("tagged")
     group_key = func.coalesce(
         tagged.c.origin_kind + literal(":") + tagged.c.origin_id,
@@ -215,6 +218,7 @@ def grouped_page(
             "kind": kind,
             "state": state,
             "origin": None if origin is None else f"{origin[0]}:{origin[1]}",
+            "changeSetId": change_set_id,
         },
         page=page,
         page_size=page_size,

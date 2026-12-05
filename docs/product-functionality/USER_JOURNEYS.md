@@ -1260,7 +1260,10 @@ through the API and at startup).
   release its workspace ran is moved onto the one it runs; one preview lists the conversions and
   losses in the change set's content and what must be fixed, including a record changed both in the
   change set and live since it started; the confirmation converts and moves the change set, or
-  nothing happens, and live data is never touched (V3).
+  nothing happens, and live data is never touched (V3). The person can leave while the preview runs and
+  come back through the change set (0.17.3 UI2): its banner shows the running job with its step, and the
+  ready preview with its findings and the way to the confirmation; a running preview can be cancelled
+  from there, and a job found by the change set (`GET /jobs?changeSetId=`) reports its steps while it runs.
 - **J37.8 The schema-language window**: before 1.0 the window holds the one version a release writes
   (0.12 L2a, D439); a version outside it is refused at installation naming the window, a workspace on a
   release outside it is unavailable on its own with that recovery, and a model file outside it refuses
@@ -1295,10 +1298,11 @@ set from an older publication published with the migration, a stale change set, 
 refused in the preview, the start refusals, a failed publication); in the browser
 `test:browser:workspace-v1` case 6 (the change set bar's offer, the page, Migrate and publish, on both
 configurations);
-`tests/journeys/test_j37_7_change_set_moved.py` (J37.7: 8 cases on generated A and B, a change set
+`tests/journeys/test_j37_7_change_set_moved.py` (J37.7: 11 cases on generated A and B, a change set
 left on the release its workspace ran: the preview, the confirmation and its publication afterwards,
 a type mapping, a conflict with live data, a rule refused until fixed, stale and cancelled previews,
-the start refusals, a failed move); in the browser `test:browser:workspace-v1` case 7 (the bar's
+the start refusals, a failed move, the steps of a running preview and the jobs of one change set, a
+cancel while the preview runs); in the browser `test:browser:workspace-v1` case 7 (the bar's
 offer, the page, Move change set, on both configurations);
 `tests/unit/engine/model/test_change_set_migrations.py` (the conflicts by content, the index
 statement);

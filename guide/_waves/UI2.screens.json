@@ -1,0 +1,121 @@
+{
+  "wave": "UI2",
+  "note": "Real screens of the reference instance (guide/reference, http://localhost:8480) for a change set's move while its preview runs and when it is ready (UI2), and the preview page's bar. Light theme, 1440 px wide, taken by guide/tools/screens.mjs (--file UI2.screens.json) into guide/public/screens/. move-setup makes the empty workspace 'Guide model banner' with the change set 'Guide model version banner' behind the live release; move-running starts the change set's move and holds its preview on its first step (a lock of at most 100 seconds, taken through docker exec psql), so take the two running pictures one after the other; move-ready ends the lock and waits for the preview to wait for confirmation; move-teardown cancels the job and deletes the workspace. Run the file in order. Nothing is clicked.",
+  "base": "http://localhost:8480",
+  "screens": [
+    {
+      "name": "move-setup",
+      "setup": true,
+      "shows": "Makes the workspace 'Guide model banner', its change set and a later release active in it.",
+      "actions": [
+        {
+          "state": "banner-mismatch-on"
+        }
+      ]
+    },
+    {
+      "name": "move-running-hold",
+      "setup": true,
+      "shows": "Starts the change set's move and holds its preview on the first step.",
+      "actions": [
+        {
+          "state": "banner-move-running"
+        }
+      ]
+    },
+    {
+      "name": "change-set-move-running",
+      "shows": "The change set's banner while the move's preview runs: 'The change set is being checked against ‹version›', the two version chips, and in place of the two cards the job 'Update the change set' with its direction chip, the state 'Checking', Cancel the preview, the bar and 'Step 1 of 4 · Converting every item' with the steps beside it. No Update change set, Move workspace and publish or Discard change set. Nothing is clicked.",
+      "height": 900,
+      "actions": [
+        {
+          "goto": "/apps/network/change-sets/{cs:Guide model version banner@guide-model-banner}/changes?workspaceKey=guide-model-banner"
+        },
+        {
+          "waitFor": {
+            "text": "Step 1 of 4",
+            "exact": false
+          }
+        },
+        {
+          "wait": 800
+        }
+      ],
+      "expect": [
+        "The change set is being checked against",
+        "Update the change set",
+        "Cancel the preview",
+        "Step 1 of 4"
+      ]
+    },
+    {
+      "name": "move-preview-running",
+      "shows": "The preview page while the preview runs: 'Nothing has changed yet.', the job bar with 'Step 1 of 4 · Converting every item' and the line 'Every record is checked, not a sample. You can leave this page; the change set shows where the preview is.' with Cancel the preview. Nothing is clicked.",
+      "height": 700,
+      "actions": [
+        {
+          "goto": "/settings/model/migrations/{job:migration:running}?journey=change-set%3Aguide-model-banner%2Fnetwork%2F{cs:Guide model version banner@guide-model-banner}"
+        },
+        {
+          "waitFor": {
+            "text": "Step 1 of 4",
+            "exact": false
+          }
+        },
+        {
+          "wait": 800
+        }
+      ],
+      "expect": [
+        "Nothing has changed yet.",
+        "Step 1 of 4",
+        "the change set shows where the preview is"
+      ]
+    },
+    {
+      "name": "move-ready-state",
+      "setup": true,
+      "shows": "Ends the lock and waits for the preview to wait for confirmation.",
+      "actions": [
+        {
+          "state": "banner-move-ready"
+        }
+      ]
+    },
+    {
+      "name": "change-set-move-ready",
+      "shows": "The change set's banner when the preview is ready: 'The preview is ready: review it and move the change set', the job 'Update the change set' with the state 'Ready', Review and move and Cancel the preview, and the four chips of what the preview found. Nothing is clicked.",
+      "height": 900,
+      "actions": [
+        {
+          "goto": "/apps/network/change-sets/{cs:Guide model version banner@guide-model-banner}/changes?workspaceKey=guide-model-banner"
+        },
+        {
+          "waitFor": {
+            "text": "The preview is ready",
+            "exact": false
+          }
+        },
+        {
+          "wait": 800
+        }
+      ],
+      "expect": [
+        "The preview is ready: review it and move the change set",
+        "Review and move",
+        "Cancel the preview",
+        "nothing to fix first"
+      ]
+    },
+    {
+      "name": "move-teardown",
+      "setup": true,
+      "shows": "Cancels the job and deletes the workspace move-setup made.",
+      "actions": [
+        {
+          "state": "banner-move-off"
+        }
+      ]
+    }
+  ]
+}

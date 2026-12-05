@@ -36,6 +36,8 @@ import { RouteLink } from "@/ui/RouteLink";
 import { settingsHead } from "@/ui/settingsNavigation";
 import { SettingsLayout } from "@/ui/SettingsLayout";
 import { Skeleton } from "@/ui/Skeleton";
+import { MigrationCountsSentence, countPhrases } from "@/ui/MigrationCounts";
+import { MigrationProgress } from "@/ui/MigrationProgress";
 import { useSubjectSeen } from "@/state/useInbox";
 import { MIGRATION_OUTCOMES, MigrationRows, outcomeCardsOf } from "@/ui/MigrationRows";
 import { ProposedRows } from "./ProposedRows";
@@ -488,13 +490,15 @@ export function MigrationPage({
                 </button>
               )}
             </div>
-            <Skeleton lines={1} label={executing ? "Migrating" : "Previewing"} />
+            <MigrationProgress job={job} label={executing ? "Migration steps" : "Preview steps"} />
             <span className="muted">
               {executing
                 ? moving
                   ? "The change set's content and its release change together; until then nothing changes."
                   : "The data and the release switch together; until then nothing changes."
-                : "Every record is checked, not a sample. You can leave this page; the preview keeps running."}
+                : job.changeSetId
+                  ? "Every record is checked, not a sample. You can leave this page; the change set shows where the preview is."
+                  : "Every record is checked, not a sample. You can leave this page; the preview keeps running."}
             </span>
           </div>
         )}
@@ -519,9 +523,8 @@ export function MigrationPage({
               ) : undefined
             }
           >
-            {counted(counts.conversion, "value", "values")} converted,{" "}
-            {counted(counts.reclassified, "record", "records")} changed type, {lossText(counts)} removed. Records the
-            change set did not change read as they are in {label} now. It can be published as usual.
+            <MigrationCountsSentence counts={counts} /> Records the change set did not change read as they are in{" "}
+            {label} now. It can be published as usual.
           </Notice>
         )}
         {done && counts && !moving && (
@@ -560,10 +563,8 @@ export function MigrationPage({
                 {publicationNumber ? `, as Publication ${publicationNumber}` : ""}.{" "}
               </>
             )}
-            {counted(counts.conversion, "value", "values")} converted,{" "}
-            {counted(counts.reclassified, "record", "records")} changed type, {lossText(counts)} removed. Each
-            record&apos;s history keeps what was removed. Open change sets stay on the release {label} ran before until
-            each is moved or discarded.
+            <MigrationCountsSentence counts={counts} /> Each record&apos;s history keeps what was removed. Open change
+            sets stay on the release {label} ran before until each is moved or discarded.
           </Notice>
         )}
         {cancelled && (
@@ -691,7 +692,7 @@ export function MigrationPage({
           <div className="migration-bar-text">
             {blocked && (
               <span className="migration-blocked">
-                <strong>{counted(counts.refused, "item must", "items must")} be fixed first.</strong>{" "}
+                <strong>{countPhrases(counts).refused} be fixed first.</strong>{" "}
                 {changeSetId
                   ? `Fix them in ${changeSetName} or in ${label}, then preview again.`
                   : `Fix the records in ${label}, then preview again.`}

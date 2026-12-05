@@ -57,7 +57,9 @@ from ..records.audit import record_audit_event
 from ..records.values import value_json_sql
 from .migrations import (
     COUNTS,
+    EXECUTION_STEPS,
     OUTCOMES,
+    PREVIEW_STEPS,
     guarded_execution,
     installed_release,
     load_plan,
@@ -67,6 +69,7 @@ from .migrations import (
     record_summary,
     refusal_columns,
     require_reviewed,
+    step_of,
 )
 from .registry import resolve_pinned_release
 from .workspace_models import load_assignment
@@ -732,7 +735,7 @@ def run_preview(
     *,
     retention_days: int,
     hold: Callable[[], None],
-    renew: Callable[[], None] = lambda: None,
+    renew: Callable[..., None] = lambda **_: None,
 ) -> None:
     """Preview the move and, once ``hold`` (the worker's lease) allows, leave the job waiting for
     confirmation; the caller commits."""
@@ -748,19 +751,20 @@ def run_preview(
         "changeSetVersion": move.change_set.version,
         "activePublicationId": workspace.active_publication_id,
     }
+    renew(step=step_of(PREVIEW_STEPS, "converting"))
     move.prepare()
     renew()
     written = move.write_rows()
-    renew()
+    renew(step=step_of(PREVIEW_STEPS, "overlaying"))
     savepoint = session.begin_nested()
     try:
         move.apply(assignment.version)
-        renew()
+        renew(step=step_of(PREVIEW_STEPS, "checking"))
         refused = move.refusals()
     finally:
         savepoint.rollback()
         session.expire_all()
-    renew()
+    renew(step=step_of(PREVIEW_STEPS, "listing"))
     move.write_refusals(refused, written)
     record_summary(job, move.counts(), **reviewed)
     hold()
@@ -775,7 +779,7 @@ def run_execution(
     *,
     retention_days: int,
     hold: Callable[[], None],
-    renew: Callable[[], None] = lambda: None,
+    renew: Callable[..., None] = lambda **_: None,
 ) -> None:
     """Execute a confirmed move in the caller's transaction, which commits it. A failure leaves
     nothing changed: the caller rolls back."""
@@ -799,10 +803,12 @@ def run_execution(
     )
     move = _Move.open(session, job)
     session.execute(text("DELETE FROM job_items WHERE job_id = :job"), {"job": job.sequence_id})
+    steps = EXECUTION_STEPS[:2]
+    renew(step=step_of(steps, "converting"))
     move.prepare()
     renew()
     move.write_rows()
-    renew()
+    renew(step=step_of(steps, "applying"))
     counts = move.counts()
     old_release = session.get(ModelRelease, move.change_set.model_release_id)
     version = move.change_set.version
@@ -835,7 +841,7 @@ def execute(
     *,
     retention_days: int,
     hold: Callable[[], None],
-    renew: Callable[[], None] = lambda: None,
+    renew: Callable[..., None] = lambda **_: None,
 ) -> None:
     """Run a confirmed move and commit it once ``hold`` (the worker's lease) allows; any failure
     rolls back and becomes ``MIGRATION_FAILED`` (or the refusal it was), nothing changed."""

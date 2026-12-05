@@ -42,6 +42,22 @@ without editing the draft. Check the new outcome before continuing.
 
 ## What the preview means
 
+While the preview runs, the page says **Nothing has changed yet.** The progress bar fills by
+four steps: **Converting every item**, **Laying it over the data**, **Checking every record**
+and **Listing what changes**. The line beneath names the current step, such as **Step 3 of 4 ·
+Checking every record**, with the completed and remaining steps beside it. Every record is
+checked, not a sample; the bar shows steps rather than a count of records.
+
+Before work starts, **Waiting to start…** appears with a moving band; once starting, the
+line may say **Starting…** until a step is reported. The stripes and band stop moving when
+your device's reduced-motion preference is on. You can leave the page; the preview keeps
+running. For a preview involving a change set, its banner shows where the preview is.
+
+![A running change-set move preview with its progress bar and current step](/docs/screens/move-preview-running.png)
+
+*Above: the Graubünden change-set preview shows Step 1 of 4 · Converting every item.
+Nothing has changed yet; the line below the bar points back to the change set for progress.*
+
 | Outcome | What to review |
 | --- | --- |
 | Converted | Values changed to the target definition's value type. Inspect before and after. |
@@ -59,6 +75,11 @@ After those blockers are resolved, a preview with removals offers the acceptance
 
 ![Migration review with missing-element choices and outcome counts](/docs/screens/model-migration-review.png)
 
+After confirmation, the same bar follows the move's own steps: **Converting every item**
+and **Applying the changes**. A workspace move that also publishes a change set has a third
+step, **Publishing the change set**. **Cancel the preview** is no longer offered while the
+confirmed move runs.
+
 The data conversion and workspace release switch succeed together. A failed execution does not
 leave half a migration. A model release installed before this flow can remain installed even
 when migration fails. Record history keeps what was removed; that is an audit trail, not an undo button.
@@ -66,7 +87,9 @@ Open change sets stay on their previous release until moved or discarded. Public
 
 ## Cancellation, waiting and stale results
 
-**Cancel the preview** stops a running preview; **Cancel** leaves a reviewed one unapplied.
+**Cancel the preview** asks a running preview to stop at its next step. It ends as cancelled
+and does not wait for confirmation; no move is applied. For a preview involving a change set,
+you can also cancel from its banner. **Cancel** leaves a reviewed preview unapplied.
 The preview may briefly make writes to the live records it checks wait. Let it finish or cancel
 before retrying a waiting edit. Leaving the page alone does not stop its background job.
 
@@ -82,7 +105,11 @@ A change set can move to **the release its workspace currently runs**. When the 
 its banner says **This change set cannot be published yet** and shows **This change set** and
 **Live data** version chips. The bar has no **Publish** or **Submit for publication** until the
 versions match. **Update change set** in the **Update the change set** card opens the same review
-for its content. The page says nothing live changes. Confirmation
+for its content. The page says nothing live changes. You can leave it and return to the
+change set: its banner shows the job, its direction, **Queued** or **Checking** and the same
+progress bar. When it shows **Ready**, four chips summarise converted values, records changing
+type, removals and items to fix first. **Review and move** opens the preview again;
+**See what to fix** appears instead if items block confirmation. Confirmation
 converts its content and updates its base and release together against current live records.
 Conflicting authored records, relationships or mapping sets block the move. Open the resulting
 change set with **Open the change set to publish it**, review it and validate before publishing normally.
@@ -91,7 +118,15 @@ Alternatively, **Move workspace and publish** in the banner's **Move the workspa
 previews migrating the workspace to the change set's release and publishing that change set
 in one step. The review explicitly says **Then publishes …** and
 the confirmation says **Migrate and publish**. Required approval and publication conflicts still
-apply; neither migration nor publication succeeds alone. Review the named publication afterwards.
+apply; neither migration nor publication succeeds alone. This preview also appears in the
+change-set banner while it runs; when ready, **Review and publish** opens it again, or
+**See what to fix** if blocked. Review the named publication afterwards.
+
+While either job is queued, running or waiting for confirmation, the banner hides both move
+cards and **Discard change set**, including **Discard** in **More change set actions**.
+**Cancel the preview** leaves the move unapplied. Cancellation, failure or expiry restores
+the available actions with a line explaining what happened. Anyone permitted to read the job
+can follow it through the change set; someone who can only view it sees no action buttons.
 
 Jobs retain the actual counts and item outcomes, with refused items prominent. Open only links
 your permissions allow and compare the actual result with the preview. For moving data between

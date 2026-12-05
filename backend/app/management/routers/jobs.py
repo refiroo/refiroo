@@ -293,6 +293,14 @@ def list_jobs(
         description="Only the jobs of one origin, ``aiTask:<id>`` (an assistant task and the jobs "
         "its session queued) or ``modelDraft:<id>`` (a model draft's jobs)",
     ),
+    change_set_id: str | None = Query(
+        default=None,
+        alias="changeSetId",
+        max_length=100,
+        description="Only the jobs that name this change set (a move or a workspace migration "
+        "that publishes it, an import or batch into it), under the same visibility; a running "
+        "move is found this way",
+    ),
     grouped: bool = Query(
         default=False,
         description="One row per origin and one per job without one, newest activity first; a "
@@ -305,7 +313,8 @@ def list_jobs(
     With ``grouped=true`` a row stands for all the jobs of one origin (0.13 JG): an assistant task,
     with the jobs its session queued, or a model draft; a job with neither is a row of its own. A
     ``state``, ``kind`` or ``workspaceKey`` filter keeps the jobs that match before they are
-    counted. ``origin`` keeps one origin's jobs, as a list or as its one group row."""
+    counted. ``origin`` keeps one origin's jobs, as a list or as its one group row. ``changeSetId``
+    keeps the jobs naming one change set (0.17 UI2)."""
     visible = visible_jobs(permissions, principal.kind, principal.row_id)
     parsed = None if origin is None else parse_origin(origin)
     if grouped:
@@ -318,6 +327,7 @@ def list_jobs(
             origin=parsed,
             page=paging,
             page_size=page_size,
+            change_set_id=change_set_id,
         )
         return present_job_groups(session, rows, newest)
     return present_jobs(
@@ -332,6 +342,7 @@ def list_jobs(
             visible=visible,
             origin=origin,
             origin_jobs=None if parsed is None else origin_job_ids(*parsed),
+            change_set_id=change_set_id,
         ),
     )
 

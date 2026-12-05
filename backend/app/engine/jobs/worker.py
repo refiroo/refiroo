@@ -69,7 +69,8 @@ from typing import Any, Self
 from uuid import uuid4
 
 from pydantic import TypeAdapter
-from sqlalchemy import case, func, or_, select, update
+from sqlalchemy import JSON, case, cast, func, literal, or_, select, text, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from ...common.outage import OutageLog, database_unavailable
@@ -442,13 +443,25 @@ class JobWorker:
         """A migration's preview, rolled back and left waiting, or its confirmed execution, in one
         step each (``model/migrations.py``)."""
         retention = self.settings.retention_days
+        # A step left by an earlier run (a lost lease, a preview) is not this run's.
+        self._clear_step(job.sequence_id)
+        session.refresh(job, ["report"])
+
+        # A preview changes nothing, so a stop request ends it at its next step; a confirmed
+        # execution commits whole or not at all, and is not stopped.
+        stoppable = previewing(job)
 
         def hold() -> None:
-            self._hold_lease(session, job.sequence_id)
+            self._hold_lease(session, job.sequence_id, cancellable=stoppable)
 
-        def renew() -> None:
+        def renew(step: dict[str, Any] | None = None) -> None:
             # Between a long step's statements: ends the step when another worker holds the job.
-            self._renewed(job.sequence_id)
+            # A step that starts is written with the lease, in a session of its own, so a reader
+            # sees it while the step's transaction is open (UI2-D4).
+            if step is not None and not self._extend(job.sequence_id, step):
+                raise LeaseLost
+            if self._renewed(job.sequence_id) and stoppable:
+                raise JobCancelled
 
         # A change set's move (0.11 V3) is the same job kind over the change set's rows.
         steps = change_set_migrations if migrations.moves_change_set(job) else migrations
@@ -458,21 +471,50 @@ class JobWorker:
             return
         steps.execute(session, job, retention_days=retention, hold=hold, renew=renew)
 
-    def _extend(self, sequence_id: int) -> bool:
+    def _extend(self, sequence_id: int, step: dict[str, Any] | None = None) -> bool:
         """The heartbeat's renewal, in a short session of its own; ``False`` when another worker
-        holds the job. It waits only while the chunk holds the job row to commit."""
+        holds the job. It waits only while the chunk holds the job row to commit. With ``step`` (a
+        migration's ``{key, number, of}``) the report names the step that runs; the step's own
+        transaction replaces the report when it ends, which clears it."""
         with self.session_factory() as session:
+            values: dict[str, Any] = {
+                "lease_expires_at": datetime.now(UTC)
+                + timedelta(seconds=self.settings.lease_seconds)
+            }
+            if step is not None:
+                values["report"] = cast(
+                    func.coalesce(cast(Job.report, JSONB), literal({}, JSONB)).op("||")(
+                        literal({"step": step}, JSONB)
+                    ),
+                    JSON,
+                )
             renewed = session.execute(
                 update(Job)
                 .where(Job.sequence_id == sequence_id, Job.lease_owner == self.owner)
-                .values(
-                    lease_expires_at=datetime.now(UTC)
-                    + timedelta(seconds=self.settings.lease_seconds)
-                )
+                .values(**values)
                 .execution_options(synchronize_session=False)
             )
+            if step is not None and renewed.rowcount == 1:
+                # The jobs trigger sends nothing for a report change: tell the event stream, so
+                # a reader sees the step move. Delivered at the commit, as the trigger's are.
+                session.execute(
+                    text("SELECT pg_notify('rdm_job_events', id) FROM jobs WHERE sequence_id = :s"),
+                    {"s": sequence_id},
+                )
             session.commit()
         return renewed.rowcount == 1
+
+    def _clear_step(self, sequence_id: int) -> None:
+        """Drop a stale step from the job's report, in a session of its own."""
+        with self.session_factory() as session:
+            session.execute(
+                text(
+                    "UPDATE jobs SET report = (report::jsonb - 'step')::json "
+                    "WHERE sequence_id = :s AND report IS NOT NULL AND report::jsonb ? 'step'"
+                ),
+                {"s": sequence_id},
+            )
+            session.commit()
 
     def _lease_lost(self) -> bool:
         return self._heartbeat is not None and self._heartbeat.lost.is_set()
@@ -938,6 +980,8 @@ class JobWorker:
             except LeaseLost:
                 return
             job = session.get(Job, sequence_id)
+            if job.kind == "migration" and job.report and "step" in job.report:
+                job.report = {key: value for key, value in job.report.items() if key != "step"}
             if job.kind == "export":
                 stop_export(
                     session,

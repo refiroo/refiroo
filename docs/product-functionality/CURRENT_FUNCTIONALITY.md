@@ -675,6 +675,15 @@ its release. **Move change set** converts the change set's content and moves it 
 nothing; records it did not change then read as they are live, and it publishes as usual. A change set submitted for publication moves too and stays submitted: approvers decide the same request on the moved version, with no withdrawal or resubmission (the page says so). Through
 the API this is a move of the change set, previewed and confirmed as a migration is.
 
+Either move runs as a job that can be left and come back to by the change set. While the preview runs, the change
+set's banner shows it in place of the two buttons: a bar with the step it is on (converting, laying it over the
+data, checking every record, listing what changes) and **Cancel the preview**. When it is ready the banner shows
+what it found (values converted, records that change type, items removed, items to fix first) and **Review and
+move** (**Review and publish** for the workspace's move; **See what to fix** when items must be fixed first),
+which opens the preview page. The two buttons and **Discard change set** are hidden while the job exists; if it
+fails, is cancelled or expires, they return with a line saying why the last preview stopped. Anyone who may read
+the job sees it in the banner.
+
 Workspaces may run models written in different versions of the model language at once: every
 version from 0.5 to 0.10 is read, written and run side by side, each workspace under its own
 release. Raising a model to a newer language version with nothing else changed activates without a

@@ -253,14 +253,52 @@ explicitly accept any removals and resolve all items to fix, including live conf
 **Migrate and publish** only when ready: migration and publication happen together or neither
 does. Opening either preview changes nothing. A stale review needs **Preview again**.
 
-Only the cards you can use appear. If only one appears, its button is the primary action.
+While either preview is queued or running, its job replaces the two cards. The heading says
+**The change set is being checked against** the target version, or **The workspace move to**
+the target version **is being checked**. Nothing has changed yet. The job shows the move's
+direction, **Queued** or **Checking**, **Cancel the preview** and a progress bar naming the
+current step. You can leave the preview page and follow it here. While it runs, the banner
+has no link to the preview page: that page shows the same progress.
+
+![The change-set banner showing a running move preview, its direction and its current step](/docs/screens/change-set-move-running.png)
+
+*Above: the Graubünden change set is being checked against 1.8.2. The job replaces the two
+move cards; Checking and Step 1 of 4 show its state and progress. The two version chips remain.*
+
+When the preview is ready, the heading says **The preview is ready: review it and move the
+change set**, or **…move the workspace**. The job shows **Ready** and four chips: values
+converted, records that change type, items removed and items to fix first. Green chips mark
+categories with nothing to change or fix; items that must be fixed appear in red.
+**Review and move** opens the change-set move's preview; **Review and publish** opens the
+workspace move's preview. If items block confirmation, the button reads **See what to fix**.
+Every record was checked, but the move still needs confirmation on the preview page.
+
+![The ready move preview in the change-set banner, with its findings and Review and move](/docs/screens/change-set-move-ready.png)
+
+*Above: the Graubünden preview is Ready, with four green chips showing nothing to convert,
+change type, remove or fix first. Review and move opens the preview without confirming it.*
+
+**Update change set**, **Move workspace and publish** and **Discard change set** stay hidden
+while the job is queued, running or waiting for confirmation. **Discard** is also absent from
+**More change set actions**. Choose **Cancel the preview** to leave the move unapplied;
+a running preview stops at its next step and does not wait for confirmation.
+
+If the preview is cancelled, fails or expires, the available cards and discard action return.
+The banner says **The last preview was cancelled.**, **The last preview stopped:** followed
+by the reason, or **The last preview expired before it was used.** Read any failure reason
+and address it before starting a new preview.
+
+When no move is in progress or awaiting confirmation, only the cards you can use appear.
+If only one appears, its button is the primary action.
 Below them, **Don’t need these changes?** offers **Discard change set**, which opens the same
 confirmation as **Discard** in **More change set actions**. The menu keeps **Change model
-version** and **Discard**.
+version** and, while no move holds the change set, **Discard**.
 
 Someone who can only view the change set sees the title, the two version chips and an
 explanation that the people working on it can update it to the live version or discard it.
-They see no action cards or discard button.
+They see no action cards or discard button. Anyone allowed to read the move's job sees its
+progress and findings here, including people who did not start it. Someone who can only view
+the change set sees the job without action buttons.
 
 ![The model-version banner with both action cards, their direction chips and Discard change set](/docs/screens/change-set-model-banner.png)
 

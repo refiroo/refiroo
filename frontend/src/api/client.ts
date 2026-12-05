@@ -708,11 +708,16 @@ export const api = {
   /** A consumer API's OpenAPI document, at the address its index entry names (resolved whole). */
   consumerApiDocument: (url: string) => requestUrl<ConsumerApiDocument>(url, new URL(url).pathname),
   /** Jobs in every workspace, newest first. */
-  jobs: (cursor?: string, options: { origin?: string; state?: JobState } = {}) => {
-    const params = new URLSearchParams({ pageSize: "50" });
+  jobs: (
+    cursor?: string,
+    options: { origin?: string; state?: JobState; changeSetId?: string; kind?: Job["kind"]; pageSize?: number } = {},
+  ) => {
+    const params = new URLSearchParams({ pageSize: String(options.pageSize ?? 50) });
     if (cursor) params.set("cursor", cursor);
     if (options.origin) params.set("origin", options.origin);
     if (options.state) params.set("state", options.state);
+    if (options.changeSetId) params.set("changeSetId", options.changeSetId);
+    if (options.kind) params.set("kind", options.kind);
     return request<JobPage>(`/api/v1/jobs?${params}`);
   },
   /** Jobs one row per assistant task or model draft and one per job of neither (0.13 JG), newest activity first. */

@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import pytest
 from scenario import ok, refused
+from test_j24_job_stream import Follower, served  # noqa: F401
 from test_j36_workspace_models import BOTH, _beside, _model
 from test_j37_workspace_migration import (
     _confirm,
@@ -436,3 +437,77 @@ def test_a_submitted_change_set_moves_and_stays_submitted_for_approval_on_the_mo
     )
     requests = ok(world.api.get(f"/workspaces/{key}/publication-requests"))["items"]
     assert [item["state"] for item in requests] == ["approved"]
+
+
+@pytest.mark.journey("J37.7")
+@pytest.mark.structures(*BOTH)
+def test_a_running_preview_reports_its_steps_and_the_change_set_finds_its_job(world, served):  # noqa: F811
+    """Given a change set left on an older release and another change set in the same workspace.
+    While the move's preview runs, a reader sees its four steps in order (each is written before
+    the step's transaction ends) and so does a reader of the job's event stream, which is sent each
+    step as it starts; no step once it waits; listing jobs for the change set
+    holds its move and nothing of the other change set, and the job answers with that change set."""
+    key, _made, _x1_id, _x2_id, change_set, _new = _left_behind(world, _count_integer(world))
+    other = world.change_set(workspace=key)
+    worker = world.api.client.app.state.job_worker
+    job = ok(_start(world, change_set), 202)
+    assert job["step"] is None
+    follower = Follower(served, job["id"])
+    seen, extend = [], worker._extend
+
+    def read_steps(sequence_id, step=None):
+        renewed = extend(sequence_id, step)
+        if step is not None:
+            running = ok(world.api.get(f"/jobs/{job['id']}"))
+            assert running["state"] == "running"
+            seen.append(running["step"])
+            follower.wait_for(lambda event: event["state"] == "running" and event["step"] == step)
+        return renewed
+
+    worker._extend = read_steps
+    try:
+        _run(world)
+    finally:
+        worker._extend = extend
+
+    assert seen == [
+        {"key": name, "number": number, "of": 4}
+        for number, name in enumerate(("converting", "overlaying", "checking", "listing"), 1)
+    ]
+    waiting = ok(world.api.get(f"/jobs/{job['id']}"))
+    assert waiting["state"] == "awaiting_confirmation" and waiting["step"] is None
+    assert waiting["changeSetId"] == change_set["id"]
+    listed = ok(world.api.get("/jobs", changeSetId=change_set["id"]))["items"]
+    assert [item["id"] for item in listed] == [job["id"]]
+    assert ok(world.api.get("/jobs", changeSetId=other["id"]))["items"] == []
+    grouped = ok(world.api.get("/jobs", changeSetId=change_set["id"], grouped="true"))["items"]
+    assert [row["job"]["id"] for row in grouped] == [job["id"]]
+    ok(world.api.post(f"/jobs/{job['id']}/cancel"), 202)
+
+
+@pytest.mark.journey("J37.7")
+@pytest.mark.structures(*BOTH)
+def test_a_cancel_pressed_while_the_preview_runs_stops_it_before_it_waits(world):
+    """Given a move's preview that is running. When a cancel is requested at its third step, then
+    the job ends ``cancelled`` and never waits for confirmation; the change set is as it was."""
+    key, made, _x1_id, _x2_id, change_set, new = _left_behind(world, _count_integer(world))
+    before = _unchanged(world, key, made, change_set, [made["forty"], new])
+    worker = world.api.client.app.state.job_worker
+    job = ok(_start(world, change_set), 202)
+    extend = worker._extend
+
+    def cancel_at_checking(sequence_id, step=None):
+        renewed = extend(sequence_id, step)
+        if step is not None and step["key"] == "checking":
+            ok(world.api.post(f"/jobs/{job['id']}/cancel"), 202)
+        return renewed
+
+    worker._extend = cancel_at_checking
+    try:
+        _run(world)
+    finally:
+        worker._extend = extend
+
+    stopped = ok(world.api.get(f"/jobs/{job['id']}"))
+    assert stopped["state"] == "cancelled" and stopped["step"] is None
+    assert _unchanged(world, key, made, change_set, [made["forty"], new]) == before

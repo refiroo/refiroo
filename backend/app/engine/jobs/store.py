@@ -439,7 +439,7 @@ def await_confirmation(
     ``key``: a migration's is ``migration``, 0.11 V1), and is kept, unconfirmed, for the retention
     from now."""
     now = datetime.now(UTC)
-    job.report = {**(job.report or {}), key: report}
+    job.report = {**{k: v for k, v in (job.report or {}).items() if k != "step"}, key: report}
     job.state = AWAITING
     job.stage = None
     job.expires_at = now + timedelta(days=retention_days)
@@ -748,6 +748,7 @@ def job_page(
     visible: Any = None,
     origin: str | None = None,
     origin_jobs: Any = None,
+    change_set_id: str | None = None,
 ) -> Page[Job]:
     """Jobs, newest first; ``visible`` keeps those the caller may see (0.12 Z1, D285). ``origin``
     (``aiTask:<id>``) with ``origin_jobs``, a select of that origin's sequence IDs, keeps one
@@ -763,13 +764,16 @@ def job_page(
         statement = statement.where(Job.kind == kind)
     if state is not None:
         statement = statement.where(Job.state == state)
+    if change_set_id is not None:
+        statement = statement.where(Job.change_set_id == change_set_id)
     return paginate_statement(
         session,
         statement,
         keys=_JOB_KEYS,
         scope="jobs",
         filters={"workspaceKey": workspace_key, "kind": kind, "state": state}
-        | ({"origin": origin} if origin is not None else {}),
+        | ({"origin": origin} if origin is not None else {})
+        | ({"changeSetId": change_set_id} if change_set_id is not None else {}),
         page=page,
         page_size=page_size,
         message="Job list cursor is invalid",

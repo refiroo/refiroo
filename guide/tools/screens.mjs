@@ -69,7 +69,7 @@ async function newSession(browser, width, height, who = 'ADMIN') {
 }
 
 // "{draft:Name}" in an address is the ID of the model draft of that name (the newest one), "{release:key@version}" the ID of
-// that installed release, "{job:kind}" the newest completed job of that kind, "{cs:Name}" the ID of the newest change set whose name begins so in Graubünden ("name@workspace-key" for another workspace), "{person:Name}" the ID of the person of that name; all looked up through the API.
+// that installed release, "{job:kind}" the newest completed job of that kind ("{job:kind:state}" the newest in that state), "{cs:Name}" the ID of the newest change set whose name begins so in Graubünden ("name@workspace-key" for another workspace), "{person:Name}" the ID of the person of that name; all looked up through the API.
 function resolveDrafts(address) {
   return address.replace(/\{(draft|release|cs|job|person):([^}]+)\}/g, (_, what, name) =>
     execFileSync('python3', [path.join(GUIDE, 'tools', 'screen-states.py'), `${what}-id`, name], { encoding: 'utf8' }).trim());

@@ -2971,6 +2971,135 @@ and decided by a person as any other.
 
 **Delivered 2026-11-26.** Engine and MCP: `management/mcp_tools.py` (`_remove_record`, `_remove_relation`, `_clear_field`, `_record_removal_impact` and the four `Tool` entries, fifteen change-set tools in all; the module docstring, the `_VALUE` comment), `management/routers/mcp.py` (`_INSTRUCTIONS` says what may be removed and where), and `management/routers/attributes.py` (`clear_change_set_attribute`, split out of the attribute route's delete branch so route and tool run one function). The tools call `delete_change_set_object`, `delete_change_set_relation`, `clear_change_set_attribute` and `read_change_set_object_deletion_impact`; the three writes declare `records.write` and go through `_own_change_set`; no new module, no change to the ceiling. A removal in a submitted change set is refused `CHANGE_SET_SUBMITTED` by the engine's own check, as the other writes; in a colleague's it is `CHANGE_SET_NOT_FOUND`. Found and fixed on the way: the deletion path's two set statements (`records/deletion.py`, `_LIVE_AUDIT` and `_CHANGE_SET_AUDIT`) wrote their audit entries without the session's channel, so a record removal made through `/mcp` was not marked `mcp` while every other assistant write was; both now pass `audit_channel_of(session)` (new in `records/audit.py`). The removed rows carry the agent origin already (`proposed.py` stamps `is_deleted` changes), which the try confirmed on the stored rows. Documents: AG-D3 and AG-D32 in the 0.16 plan amended with a pointer to AG-D39 to AG-D42; API.md (the MCP writing paragraph), ARCHITECTURE (AG5's removals, and the ceiling sentence), OPERATIONS and CURRENT_FUNCTIONALITY (what an assistant can write), PRODUCT, USER_JOURNEYS (J53.6 and the J53 introduction), API_JOURNEYS, CHANGELOG. The management reference lists no MCP tool, so it needed no change. Guide by Codex (wave `AG5-GUIDE`, one turn, no limit hit): *Assistants and agents* (four table rows, the paragraph that said no tool removes, split into what may be removed and the cascade rule), *Connect an assistant* (removal before submitting), *Agent access* (what an assistant cannot do); *Changes, approvals and publication* read and left as it is; no picture; the inventory (`mcp-tool.json`) regenerated, `npm run verify` and the link check pass. Checks: journey J53.6 (new, on both generated configurations; the example configuration skips) and the extended J53.4 (the four tools need a change set); J51, J52 and J53 60 passed; cascade delete, change-set write lookups, history, reference change sets, reference completeness, error codes, startup, boundaries, OpenAPI contract, audit unit tests and API reference 71 passed; change sets, change-set lifecycle and the two J44 files 34 passed. No frontend change, so no browser runner, picture or screenshot applies. The try, on a separate engine start of the dev database (own `JOB_FILE_DIR`, stopped afterwards) with a scratch agent client and a scratch approver client (both deactivated): in a new change set of a workspace of the example model, `remove_relation` took out one live relationship of a record and `add_relation` added the new one; the approver client's `relation-changes` listed one `removed` and one `added` relationship, the live relationship was still version 1 and unchanged, the changes feed showed both entries with channel `mcp` and the agent client as actor, and the removed row held `origin` `{kind: agent, application, proposedBy}`. The change set was then discarded. *Decided within the approved package:* (1) `clear_field` answers the record's new `version` as well as the change set's, since the next call on the record needs it (the others answer the removed ID). (2) `clear_change_set_attribute` takes the type optionally; the tool passes none, as `set_field` names none. (3) The impact read checks the change set is the caller's own and, as the route does, the caller's record-type grants: a `Tool.checks` action (`records.write`) makes `_run` set the change-sets writer for a read, which stays read-only (annotation, rollback, size cut-down); before the review it set none and always failed `WRITER_UNKNOWN`, which the tests' SYSTEM writer hid. (3a) The review's fixes: the impact and `OBJECT_HAS_DEPENDANTS` answers on `/mcp` are capped (counts, 50 of each list, `truncated`, no duplicate retire list, the full token), the journey harness no longer gives a request to `/mcp` the SYSTEM writer (`tests/engine_writer.py`), no other MCP read tool failed without it, and J53.6 gained the origin of removed rows, the moved relationship, a cascade on a branch of 52 children and a caller whose grants exclude the type. (4) The four tools keep the `destructiveHint=False` annotation of the other writes, since a removal here is a row of a change set. (5) The approver in the try was a client read through the management API, not a browser: the browser's change-set screen is the same API. (6) The relation changes list shows no origin for any row (added ones too), so the removal's origin was read from the stored rows.
 
+## UI2: The change set shows its move preview (0.17.3)
+
+**Why.** The user, 2026-11-20, on a running move preview (`/settings/model/migrations/{jobId}?journey=change-set…`):
+"how the users can get back to this super easily, without the need of navigating through settings?" and "that
+progress bar or something is so dim, that it is difficult to see it that there is something going on." Checked in
+code:
+- **No way back.** The only way onto the preview page is the change set's "Update change set" (or "Move workspace
+  and publish"), which starts the job and navigates there (`features/workspaces/ChangeSets.tsx` `moveChangeSet`,
+  `migrateAndPublish`; `app/App.tsx` `onMigrationStarted`). The change set page doesn't know a job runs and still
+  offers both cards. A second start conflicts on the change set's version, which the running job holds. The page
+  says "You can leave this page", and a preview left waiting for confirmation is reachable only by its address.
+- **What looks like a progress bar is a loading placeholder.** `MigrationPage.tsx` shows `<Skeleton lines={1}>`, a
+  gradient from `--surface-sunken` to `--surface-hover` (`styles/settings.css` `.skeleton-line`).
+- **The preview reports no progress.** It runs as a few set-based steps in one transaction (`run_preview` in
+  `engine/model/migrations.py` and `engine/model/change_set_migrations.py`: prepare, write rows, apply and list
+  refusals, write refusals). `total` is `null` until the end, and nothing is committed for a reader until then.
+  Between the steps, `renew()` already renews the lease in a short session of its own (`jobs/worker.py` `_extend`).
+  So the steps can be reported; a record count cannot, because the steps check the whole set in the database
+  rather than row by row.
+- **The app already has one job bar.** `ui/JobProgress.tsx` (SR5, a native `<progress>`) is used by the job page,
+  the bulk dialog, the assistant task page and others; the migration page doesn't use it.
+
+**Mock-up:** [prototypes/move-preview-return/index.html](../prototypes/move-preview-return/index.html) (the change set
+while the preview runs and when it is ready, the preview page, today beside proposed, phone).
+
+### Decisions
+
+- **UI2-D1 The change set shows its own migration job** (**settled by the user's approval of this plan, 2026-12-03**). While a `migration` job naming the change set is queued,
+  running or waiting for confirmation, the version-mismatch banner shows that job in place of the two cards. That
+  covers both the change set's move (V3) and "Move workspace and publish" (V2), which takes the violet colouring of
+  its card. "Update change set", "Move workspace and publish" and "Discard change set" are hidden while it exists,
+  since none can succeed (hide, never disable). A job that fails, is cancelled or expires gives the cards back, with
+  one line saying the last preview stopped and why (the job's error). The banner shows the job to whoever can read
+  it under the existing rule (D285: the change-sets group in the workspace, or the requester). For anyone else,
+  the banner is as today.
+- **UI2-D2 No link while it runs** (my recommendation; the user's question of 2026-11-21 was not answered; **settled by the user's approval of this plan, 2026-12-03**): while
+  the job is queued or running, the banner shows the bar and **Cancel the preview** only, because the preview
+  page would show the same bar. When the job waits for confirmation, the banner shows the preview's summary and
+  **Review and move** (**Review and publish** for V2), which opens the preview page. When items must be fixed
+  first, it shows **See what to fix**.
+- **UI2-D3 The ready summary uses the preview page's words** (**settled by the user's approval of this plan, 2026-12-03**). The counts sentence of `MigrationPage.tsx` (values
+  converted, records that change type, items removed, items to fix first) becomes one component, used by the
+  preview page and the banner as chips. It is extracted, not copied.
+- **UI2-D4 A migration job reports its step** (additive to the job's answer; **settled by the user's approval of this plan, 2026-12-03**): `step: {key, number, of}` while
+  running, `null` otherwise. The preview's steps are `converting`, `overlaying`, `checking` and `listing`; the
+  execution's are named from its own `renew()` points. The step is written by the lease renewal's short session at
+  the existing `renew()` points (`renew(step)`), so readers see it while the step's transaction is open.
+  `processed` and `total` keep their meaning (items, set at the end).
+- **UI2-D5 `GET /api/v1/jobs` takes `changeSetId`** (additive; **settled by the user's approval of this plan, 2026-12-03**): only the jobs naming that change set, under the
+  existing visibility. The banner reads the newest `migration` job of the change set. An integrator finds a
+  change set's running move the same way.
+- **UI2-D6 One job bar, with a look you can see** (**settled by the user's approval of this plan, 2026-12-03**). The migration page's running block uses `JobProgress` in place
+  of the skeleton, for the preview and the execution, with the step's words as its line ("Step 3 of 4 · Checking
+  every record"). The bar fills by steps. `JobProgress` gets the mock-up's look wherever it is used: a 10 px track
+  in the primary's soft tone, an indigo-to-violet fill with moving stripes, and a moving band when there is no
+  value. Under reduced motion the stripes and the band stop. Every current `JobProgress` place gets this look
+  (job page, bulk dialog, assistant task page, mapping proposal, the editor's Proposing, the moves page); the
+  editor's bare "Proposing" bar keeps its own class.
+- **UI2-D7 The hint names the way back** (**settled by the user's approval of this plan, 2026-12-03**). The preview page's line under the bar reads "Every record is checked,
+  not a sample. You can leave this page; the change set shows where the preview is." The banner's line reads
+  "Nothing has changed yet. The check keeps running if you leave; this change set shows where it is, and opens
+  the preview when it is ready."
+
+### Delivery
+
+- **Engine and API:**
+  - `jobs/worker.py`: `_migrate`'s `renew` takes an optional step and writes it with the lease in `_extend`'s
+    session.
+  - `migrations.py` and `change_set_migrations.py`: `run_preview` and `run_execution` pass their steps.
+  - The step is cleared when the job leaves `running`.
+  - A `step` column, or the existing `parameters`/`report` JSON if it fits without a migration; the implementer
+    chooses and records it.
+  - The job schema gains `step`. `GET /jobs` gains `changeSetId` (`job_page` and `grouped_page`).
+  - Reference text for the jobs routes and the job object; recorded examples; the management OpenAPI lock
+    (additive).
+  - **Delivered as (UI2):**
+    - **Step storage:** no column and no migration. `_extend` writes `{key, number, of}` under the key `step` of
+      the job's `report` JSON (a `jsonb` merge in its own short session, with the lease), and the presenter
+      answers it as `step` only while the job is `running`. `_extend` also sends `pg_notify('rdm_job_events', id)`
+      with the step (the jobs trigger does not fire for a `report` change), so the event stream reports each step
+      as it starts. The step is dropped from the report wherever the job's session rebuilds it (`record_summary`,
+      `await_confirmation`), at a run's start (`_clear_step`) and when the job is stopped, and is read as `null` in
+      every state but `running`. `stage` was not used: it already holds `applying` for running jobs and is a
+      documented value.
+    - **Execution steps** from its own `renew` points: `converting` and `applying`, and `publishing` when the
+      migration publishes a change set (`of` 2 or 3).
+    - **Cancel:** a cancel requested while a preview runs was never looked at by the migration steps, so the
+      preview ran on and waited for confirmation with the cancel only noted. `_migrate` now stops a preview at
+      its next `renew` (and at its last `hold`) as `cancelled`; a confirmed execution is not stoppable. Found
+      while trying the banner's **Cancel the preview** on the dev instance.
+    - **UI2-D7's page line** is the banner's partner: it is used for a preview that names a change set. A
+      workspace migration with no change set has none to point to, and keeps "the preview keeps running".
+    - **Banner wording for the workspace's move (V2)**, which the mock-up shows only as a card: "The workspace
+      move to ‹version› is being checked" while it runs and "The preview is ready: review it and move the
+      workspace" when ready, with **Review and publish**; the execution's titles reuse the migration page's
+      sentences.
+    - The menu's **Discard** is hidden with the banner's, as the job holds the change set. The cards and both
+      Discards also stay hidden until the change set's job has been read (a failed read gives them back).
+    - A stopped-job line is shown only for a job that aimed at the release this mismatch needs (the live release for
+      the change set's move, the change set's own for the workspace's) and never for a move that completed and later
+      expired; a failed confirmed run reads "The last move stopped".
+    - The a11y and visual gates have the new states (`change-set-move-running`, `-ready`, `-workspace-running`,
+      `-queued`, `migration-bar-running`) in `helpers/workspace-surfaces.mjs`, with the job served by the test.
+- **Frontend:**
+  - A `ChangeSetMigration` part in `features/workspaces/`, rendered inside the mismatch banner. It follows the job
+    with the existing `useFollowedJob`.
+  - `ChangeSets.tsx` hides the cards and Discard while a job exists.
+  - `api.jobs` takes `changeSetId`.
+  - The summary component is extracted from `MigrationPage.tsx` (UI2-D3).
+  - `MigrationPage.tsx` uses `JobProgress` with the step.
+  - The `.job-progress progress` styles in `styles/settings.css` (webkit and moz pseudo-elements, the
+    indeterminate state, reduced motion), in light and dark.
+  - Nothing else on either page changes.
+- **Documents:** API.md (the jobs list filter and `step`), CURRENT_FUNCTIONALITY, USER_JOURNEYS (the move journey:
+  leaving and coming back by the change set), UI_ACCEPTANCE (UI2-1), CHANGELOG. Guide prose by Codex: the pages
+  on moving a change set to the live release and on migrating a workspace. New pictures of the change set's banner
+  while running and when ready, and of the preview page's bar, since these are new controls and a new state.
+- **Checks:**
+  - A backend journey beside the migration journeys: `changeSetId` lists only that change set's jobs, under the
+    visibility rule; a preview reports its steps in order while it runs, and `step` is `null` once it waits.
+  - Vitest for `ChangeSetMigration`: queued, running, ready, items to fix, failed, and no job.
+  - Vitest for `JobProgress`: value and indeterminate.
+  - The browser runner of the change set's mismatch banner and the migration page's runner, at 1440 and 390 px.
+  - The accessibility and visual gates for the changed screens, re-recording only the baselines whose diff is the
+    new bar or banner.
+  - A try on the dev instance: start "Update change set" on a change set behind the live release, leave, open the
+    change set, watch the steps move, open the ready preview from the banner, then cancel it. Check light and dark
+    at 1440, 1920, 2560 and phone widths.
+
 ## R 0.17.3: Review and release
 
 Full review of every change since `v0.17.2`; the checks of the changed layers and both gates; version 0.17.3 in

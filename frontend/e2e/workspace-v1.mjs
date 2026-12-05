@@ -20,6 +20,9 @@
 //      bar offers to move the change set (by keyboard); the page names the change set and says live
 //      data stays as it is; accepted and confirmed by keyboard, the change set works under the
 //      workspace's release and opens again from the done notice; 390px; axe; light and dark.
+//      (0.17.3 UI2) Leaving the preview and coming back through the change set: its banner shows the
+//      ready preview with the findings and no second start or Discard (axe, 390px), Cancel the preview
+//      gives the cards back with a line, and Review and move reopens the preview by keyboard.
 // Brought up to date (0.13 R, block 4): the migration page's done notice says "<change set> was
 // published with the move, as Publication N." in place of "Published as Publication N." (0.13 AB,
 // 5d97640e).
@@ -269,9 +272,8 @@ async function moveChangeSet(variant, key, label) {
   });
   assert.equal((await settled(forward.id)).state, "completed");
 
-  await page.goto(
-    `${uiUrl}/apps/${encodeURIComponent(configuration.rApp)}/change-sets/${changeSet.id}/changes?workspaceKey=${key}&changeSetId=${changeSet.id}`,
-  );
+  const changeSetUrl = `${uiUrl}/apps/${encodeURIComponent(configuration.rApp)}/change-sets/${changeSet.id}/changes?workspaceKey=${key}&changeSetId=${changeSet.id}`;
+  await page.goto(changeSetUrl);
   await page.getByText("This change set cannot be published yet").waitFor({ timeout: 30_000 });
   const offer = page.getByRole("button", { name: "Update change set" });
   await offer.waitFor();
@@ -286,6 +288,44 @@ async function moveChangeSet(variant, key, label) {
   await page.getByRole("heading", { level: 1, name: /^Move “Autumn labels” to / }).waitFor();
   await page.getByText(/its publications stay as they are/).waitFor();
   assert.equal((await api(`/change-sets/${changeSet.id}`)).modelReleaseId, x1.id, "the preview changed nothing");
+
+  // UI2: leaving and coming back through the change set. Its banner shows the ready preview with the
+  // findings and no way to start a second one or to discard; Cancel the preview gives the cards back
+  // with one line; the move is started again and reviewed from the banner.
+  await page.goto(changeSetUrl);
+  const banner = page.getByRole("region", { name: "Model version mismatch" });
+  await banner.getByText("The preview is ready: review it and move the change set").waitFor({ timeout: 30_000 });
+  await banner.getByRole("list", { name: "What the preview found" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Update change set" }).count(), 0, "a second start is offered");
+  assert.equal(await page.getByRole("button", { name: "Discard change set" }).count(), 0, "Discard is offered");
+  if (variant === "a") {
+    await assertAccessible(page, "the change set banner with its ready preview");
+    await shotBoth("v3-banner-ready");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      true,
+      "the change set banner scrolls sideways at 390px",
+    );
+    await shotBoth("v3-banner-phone");
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  await banner.getByRole("button", { name: "Cancel the preview" }).click();
+  await page.getByText("The last preview was cancelled.").waitFor({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Discard change set" }).waitFor();
+  await page.getByRole("button", { name: "Update change set" }).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/settings\/model\/migrations\//);
+  await waitForPreview();
+  await page.goto(changeSetUrl);
+  const review = banner.getByRole("button", { name: "Review and move" });
+  await review.waitFor({ timeout: 30_000 });
+  await review.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/settings\/model\/migrations\//);
+  await waitForPreview();
+  await page.getByRole("heading", { level: 1, name: /^Move “Autumn labels” to / }).waitFor();
   if (variant === "a") {
     await page.getByRole("cell", { name: "Twelve" }).waitFor();
     await assertAccessible(page, "the move preview");
@@ -440,7 +480,7 @@ try {
   await moveChangeSet("a", "left-a", "Left A");
   await moveChangeSet("b", "left-b", "Left B");
   checks.push(
-    "7. (V3) both configurations: the bar's move offer by keyboard, the page names the change set and keeps live data, 390px, confirmed by keyboard: the change set works under the workspace's release and opens again",
+    "7. (V3) both configurations: the bar's move offer by keyboard, the page names the change set and keeps live data, 390px, confirmed by keyboard: the change set works under the workspace's release and opens again; the banner shows the ready preview, cancels it and reopens it (UI2)",
   );
 
   console.log(`workspace-v1: ${checks.length} cases passed\n- ${checks.join("\n- ")}\nscreenshots: ${output}`);

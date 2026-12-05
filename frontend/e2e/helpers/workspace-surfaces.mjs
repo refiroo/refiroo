@@ -114,10 +114,11 @@ print(json.dumps({'target': generated('a').model, 'leftOut': world.key('C'), 're
     });
     // V1's model and workspace are set up after the other surfaces are captured, so their
     // catalogues and dialogs show the models they always showed.
+    let probeX1;
     let probeX2;
     const probeRecords = [];
     const setUpProbe = async () => {
-      const probeX1 = await install(probe.x1, "Probe");
+      probeX1 = await install(probe.x1, "Probe");
       probeX2 = await install(probe.x2, "Probe next");
       await api("/workspaces", { key: "probe-b", label: "Probe B", modelReleaseId: probeX1.id });
       for (const record of probe.records)
@@ -282,6 +283,129 @@ print(json.dumps({'target': generated('a').model, 'leftOut': world.key('C'), 're
       ],
     ];
 
+    // UI2's surfaces (0.17.3): a change set's own migration job in its banner, and the migration page's bar while
+    // it runs. The job is served by the test (a held real job moves on within milliseconds), so the pictures
+    // show one fixed step; the page, the release chips and everything else are real. A workspace of its own,
+    // moved to the next release with a change set left behind on the first.
+    let moveJobs;
+    const setUpMoveJobs = async () => {
+      const x1 = probeX1;
+      await api("/workspaces", { key: "probe-c", label: "Probe C", modelReleaseId: x1.id });
+      const changeSet = await api("/workspaces/probe-c/change-sets", { name: "Autumn labels", source: "currentLive" });
+      const assignment = await api("/workspaces/probe-c/model");
+      const migration = await api("/workspaces/probe-c/model/migrations", {
+        targetReleaseId: probeX2.id,
+        expectedVersion: assignment.version,
+      });
+      let previewed;
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        previewed = await api(`/jobs/${migration.id}`);
+        if (previewed.state === "awaiting_confirmation") break;
+        await page.waitForTimeout(100);
+      }
+      await api(`/jobs/${migration.id}/confirm`, {
+        expectedVersion: previewed.migration.expectedVersion,
+        expectedFeedPosition: previewed.migration.feedPosition,
+        acceptLoss: true,
+      });
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        if ((await api(`/jobs/${migration.id}`)).state === "completed") break;
+        await page.waitForTimeout(100);
+      }
+      moveJobs = { changeSet, x1, application: probe.records[0].applicationKey };
+    };
+    const fakeJob = (overrides) => ({
+      id: "00000000-0000-4000-8000-0000000000a2",
+      kind: "migration",
+      workspaceKey: "probe-c",
+      changeSetId: moveJobs.changeSet.id,
+      changeSetVersion: null,
+      policy: null,
+      parameters: {
+        stage: "preview",
+        moves: "changeSet",
+        changeSetId: moveJobs.changeSet.id,
+        targetReleaseId: probeX2.id,
+      },
+      modelReleaseId: moveJobs.x1.id,
+      state: "running",
+      stage: null,
+      step: { key: "checking", number: 3, of: 4 },
+      progress: { total: null, processed: 0 },
+      counts: { applied: 0, rejected: 0, unprocessed: 0, created: 0, updated: 0, unchanged: 0, deleted: 0 },
+      result: null,
+      error: null,
+      createdAt: "2026-12-01T09:00:00Z",
+      startedAt: "2026-12-01T09:00:00Z",
+      finishedAt: null,
+      expiresAt: "2026-12-08T09:00:00Z",
+      cancelRequestedAt: null,
+      leaseOwner: null,
+      leaseExpiresAt: null,
+      output: null,
+      confirmedAt: null,
+      migration: null,
+      requestedBy: null,
+      origin: null,
+      ...overrides,
+    });
+    /** The page served the job: the change set's job list and the job itself, with no event stream. */
+    const serveJob = async (job) => {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await page.route(/\/api\/v1\/jobs\/[^/?]+\/events/, (route) => route.abort());
+      await page.route(/\/api\/v1\/jobs\/[^/?]+$/, (route) =>
+        route.request().method() === "GET" ? route.fulfill({ json: job }) : route.continue(),
+      );
+      await page.route(/\/api\/v1\/jobs\?/, (route) =>
+        route.fulfill({ json: { items: [job], nextCursor: null, prevCursor: null } }),
+      );
+    };
+    const changeSetPage = () =>
+      `${uiUrl}/apps/${encodeURIComponent(moveJobs.application)}/change-sets/${moveJobs.changeSet.id}/changes?workspaceKey=probe-c`;
+    const openBanner = (job) => async () => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await serveJob(job);
+      await page.goto(changeSetPage());
+      await page.getByRole("region", { name: "Model version mismatch" }).getByRole("article").waitFor();
+      await page.waitForLoadState("networkidle").catch(() => undefined);
+    };
+    const moveJobSurfaces = [
+      ["change-set-move-running", async () => openBanner(fakeJob({}))(), { dark: true }],
+      [
+        "change-set-move-ready",
+        async () =>
+          openBanner(
+            fakeJob({
+              state: "awaiting_confirmation",
+              step: null,
+              migration: { counts: { conversion: 6, reclassified: 2, loss: 0, refused: 0 } },
+            }),
+          )(),
+        { dark: true },
+      ],
+      [
+        "change-set-move-workspace-running",
+        async () =>
+          openBanner(
+            fakeJob({
+              parameters: { stage: "preview", changeSetId: moveJobs.changeSet.id, targetReleaseId: moveJobs.x1.id },
+            }),
+          )(),
+      ],
+      ["change-set-move-queued", async () => openBanner(fakeJob({ state: "queued", step: null }))()],
+      [
+        "migration-bar-running",
+        async () => {
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await serveJob(fakeJob({}));
+          await page.goto(`${uiUrl}/settings/model/migrations/00000000-0000-4000-8000-0000000000a2`);
+          await page.getByRole("progressbar", { name: "Preview steps" }).waitFor();
+          await page.waitForLoadState("networkidle").catch(() => undefined);
+        },
+        { dark: true },
+      ],
+    ];
+
     // X4's surfaces (0.11 X5, D150), after V1's in both themes, on a workspace pair of their own.
     // The whole workspace, so the type the mapping leaves out is reported.
     const editor = `/settings/moves/from-to-to?from=move-from&to=move-to&select=${encodeURIComponent(JSON.stringify({ kind: "all" }))}`;
@@ -440,6 +564,7 @@ print(json.dumps({'target': generated('a').model, 'leftOut': world.key('C'), 're
       [operationsSurfaces, async () => {}],
       [surfaces, () => page.setViewportSize({ width: 1440, height: 900 })],
       [migrationSurfaces, setUpProbe],
+      [moveJobSurfaces, setUpMoveJobs],
       [moveSurfaces, setUpMoves],
     ]) {
       await prepare();
@@ -453,7 +578,10 @@ print(json.dumps({'target': generated('a').model, 'leftOut': world.key('C'), 're
         }
         await closeDialogs();
       }
+      // A surface that served its own job leaves nothing behind for the next group.
+      await page.unrouteAll({ behavior: "ignoreErrors" });
     }
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 1440, height: 900 });
   } finally {

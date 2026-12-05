@@ -64,6 +64,7 @@ Lists jobs, newest first: those the caller started and those of a kind whose gro
 - workspaceKey: Only jobs of this workspace.
 - kind: Only jobs of this kind.
 - state: Only jobs in this state.
+- changeSetId: Only jobs that name this change set: its move, a workspace migration that publishes it, and the imports and batches into it. A running move is found here, under the same visibility as the rest of the list.
 - pageSize: 1 to 500; 50 by default.
 
 ### Errors
@@ -452,6 +453,14 @@ One row of an import's file. Its `status` is its worst item's (`rejected`, then 
 - updated: Items that updated one.
 - unchanged: Items that found nothing to change.
 - deleted: Items that deleted one.
+
+### JobStep
+
+The step a running migration is on. A preview has four steps, `converting`, `overlaying`, `checking` and `listing`; an execution has `converting` and `applying`, and `publishing` when it publishes a change set.
+
+- key: The step's name.
+- number: Its place among the job's steps, from 1.
+- of: How many steps the job has.
 
 ### JobGroup
 

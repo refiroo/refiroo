@@ -2251,6 +2251,7 @@ POST /api/v1/batches                                   (INTEGRATION_JOBS_ENABLED
 POST /api/v1/jobs/{jobId}/cancel                       (INTEGRATION_JOBS_ENABLED)
 POST /api/v1/jobs/{jobId}/confirm                      (INTEGRATION_JOBS_ENABLED; a previewed batch, 0.9 K2)
 GET  /api/v1/jobs?workspaceKey=…&kind=…&state=…        newest first, ADR-030 paging
+GET  /api/v1/jobs?changeSetId=…                        only the jobs naming one change set (0.17.3 UI2)
 GET  /api/v1/jobs?grouped=true&origin=…                one row per origin and per job without one (0.13 JG)
 GET  /api/v1/jobs/{jobId}
 GET  /api/v1/jobs/{jobId}/items?status=…&ref=…         outcomes in item order, ADR-030 paging
@@ -2272,6 +2273,21 @@ origin `group` is `{"origin", "jobs", "states", "latestAt"}` (`states` names eve
 worked out by the database, and `workspaceKey`, `kind` and `state` keep the jobs that match before they are
 counted. With `origin` the answer is that group's one row (or none). Without either parameter `GET /jobs`
 is as before.
+
+### A change set's jobs and a migration's steps (0.17.3 UI2)
+
+`GET /jobs?changeSetId={id}` lists the jobs that name that change set, newest first, with the other filters,
+`grouped` and `origin` included, and under the same visibility as the rest of the list (the change-sets group
+in the job's workspace, or the requester). A change set's move to the live release and a workspace migration
+that publishes it are `migration` jobs naming it, so `?changeSetId={id}&kind=migration&pageSize=1` finds the
+one that is queued, running or waiting for confirmation; the change set's banner reads it this way.
+
+A job of kind `migration` that is `running` carries `step`: `{"key", "number", "of"}`, the step it is on. A
+preview has four (`converting`, `overlaying`, `checking`, `listing`); a confirmed execution has `converting`
+and `applying`, and `publishing` when it publishes a change set. `step` is `null` when the job is not running
+and for every other kind. A migration checks the whole set in the database in these few steps, so `progress`
+has no `total` until it ends and `step` is the progress to show. A cancel requested while a preview runs ends
+it at its next step as `cancelled`; a confirmed execution is not stopped.
 
 ### Request
 

@@ -1862,10 +1862,23 @@ def record_summary(job: Job, counts: dict[str, int], **summary: Any) -> None:
         "rejected": counts["refused"],
         "unprocessed": 0,
     }
+    report = {key: value for key, value in (job.report or {}).items() if key != "step"}
     job.report = {
-        **(job.report or {}),
-        "migration": {**(job.report or {}).get("migration", {}), **summary, "counts": counts},
+        **report,
+        "migration": {**report.get("migration", {}), **summary, "counts": counts},
     }
+
+
+# The steps a migration job reports while it runs (UI2): a preview's four, and an execution's own
+# renewal points. Each is written with the lease renewal (`renew(step=...)`), so a reader sees the
+# step while its transaction is open.
+PREVIEW_STEPS = ("converting", "overlaying", "checking", "listing")
+EXECUTION_STEPS = ("converting", "applying", "publishing")
+
+
+def step_of(steps: tuple[str, ...], key: str) -> dict[str, Any]:
+    """One step of a job's ordered steps: ``{key, number, of}``."""
+    return {"key": key, "number": steps.index(key) + 1, "of": len(steps)}
 
 
 def run_preview(
@@ -1874,10 +1887,11 @@ def run_preview(
     *,
     retention_days: int,
     hold: Callable[[], None],
-    renew: Callable[[], None] = lambda: None,
+    renew: Callable[..., None] = lambda **_: None,
 ) -> None:
     """Preview the migration and, once ``hold`` (the worker's lease) allows, leave the job
-    waiting for confirmation; the caller commits."""
+    waiting for confirmation; the caller commits. ``renew(step=...)`` names the step that
+    starts, which readers of the job see while it runs (``PREVIEW_STEPS``)."""
     migration = _Migration.open(session, job)
     assignment, current = load_assignment(session, job.workspace_key)
     feed_position = session.scalar(
@@ -1898,21 +1912,22 @@ def run_preview(
         if change_set is not None
         else {}
     )
+    renew(step=step_of(PREVIEW_STEPS, "converting"))
     migration.prepare()
     renew()
     written = migration.write_rows()
-    renew()
+    renew(step=step_of(PREVIEW_STEPS, "overlaying"))
     savepoint = session.begin_nested()
     try:
         migration.apply(audit=False)
-        renew()
+        renew(step=step_of(PREVIEW_STEPS, "checking"))
         refused = migration.refusals(listing=True)
         if change_set is not None:
             renew()
             refused += migration.publication_refusals(change_set)
     finally:
         savepoint.rollback()
-    renew()
+    renew(step=step_of(PREVIEW_STEPS, "listing"))
     migration.write_refusals(refused, written)
     record_summary(
         job,
@@ -2118,7 +2133,7 @@ def run_execution(
     *,
     retention_days: int,
     hold: Callable[[], None],
-    renew: Callable[[], None] = lambda: None,
+    renew: Callable[..., None] = lambda **_: None,
 ) -> ModelRelease:
     """Execute a confirmed migration in the caller's transaction, which commits it: the target
     release, which the caller loads into the process after the commit. A failure leaves nothing
@@ -2162,10 +2177,12 @@ def run_execution(
         for_update=True,
     )
     session.execute(text("DELETE FROM job_items WHERE job_id = :job"), {"job": job.sequence_id})
+    steps = EXECUTION_STEPS if "changeSetId" in summary else EXECUTION_STEPS[:2]
+    renew(step=step_of(steps, "converting"))
     migration.prepare()
     renew()
     migration.write_rows()
-    renew()
+    renew(step=step_of(steps, "applying"))
     migration.apply(audit=True)
     renew()
     counts = migration.counts()
@@ -2181,7 +2198,7 @@ def run_execution(
     switch_assignment(session, migration, current_release, summary["expectedVersion"])
     published = {}
     if "changeSetId" in summary:
-        renew()
+        renew(step=step_of(steps, "publishing"))
         change_set_name = session.scalar(
             select(ChangeSet.name).where(ChangeSet.id == summary["changeSetId"])
         )
@@ -2300,7 +2317,7 @@ def execute(
     *,
     retention_days: int,
     hold: Callable[[], None],
-    renew: Callable[[], None] = lambda: None,
+    renew: Callable[..., None] = lambda **_: None,
 ) -> None:
     """Run a confirmed migration and commit it once ``hold`` (the worker's lease) allows,
     loading the target release into the process; any failure rolls back and becomes
