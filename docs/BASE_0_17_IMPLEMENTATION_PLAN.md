@@ -3158,6 +3158,11 @@ the same version?" is the go-ahead, with no second question.
 
 **Version.** 0.17.3 in the six places 0.17.2 changed and the README's status line.
 
+**Published 2026-12-06.** Release commit `e31cabd51`, CI green; the website's line pushed before the tag; the
+tag's first Images run refused to build because the tag was pushed before CI had finished ("No successful CI
+run for commit"), and its rerun built and started `refiroo-engine:v0.17.3` and `refiroo-web:v0.17.3` on amd64
+and arm64. The GitHub release page was created with `--repo refiroo/refiroo` (the checkout has two remotes).
+
 ## Exit gate
 
 - a workbook is shaped on the canvas without a dialog and without AI, every row checked, and becomes a
