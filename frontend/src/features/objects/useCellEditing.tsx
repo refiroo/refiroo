@@ -181,7 +181,7 @@ export function useCellEditing({
         />
       )}
       {open.kind === "change" && (
-        <RelationFormDialog
+        <SetRelationDialog
           model={model}
           object={open.item}
           choices={open.edit.choices.filter((choice) => choice.otherObjectTypeKey === open.held.object.objectTypeKey)}
@@ -205,18 +205,21 @@ export function useCellEditing({
   return { renderCell: readOnly ? undefined : renderCell, dialogs };
 }
 
-/** Set on a record that holds none: only the bindings the record meets from its own end are offered
+/** Set on a record that holds none, or Change on the one it holds: only the bindings the record meets from its own end are offered
  * (0.9 K7, D172); when it meets none, the reason is told. */
 function SetRelationDialog({
   model,
   object,
   choices,
+  replacing,
   onClose,
   onSaved,
 }: {
   model: EngineModel;
   object: ObjectItem;
   choices: RelationChoice[];
+  /** The relationship Change replaces; omitted, the relationship is set. */
+  replacing?: RelationItem;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -232,7 +235,14 @@ function SetRelationDialog({
       </Modal>
     );
   return (
-    <RelationFormDialog model={model} object={object} choices={offered} setting onClose={onClose} onSaved={onSaved} />
+    <RelationFormDialog
+      model={model}
+      object={object}
+      choices={offered}
+      {...(replacing ? { replacing } : { setting: true })}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
   );
 }
 

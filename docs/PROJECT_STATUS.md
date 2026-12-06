@@ -1,5 +1,19 @@
 # Project status
 
+## 0.17.3 — released 2026-12-06
+
+Six packages after 0.17.2, reviewed as a release
+([R record](BASE_0_17_IMPLEMENTATION_PLAN.md#r-0173-review-and-release), [CHANGELOG \[0.17.3\]](../CHANGELOG.md)).
+**KV1** keeps a consumer API's contract version through a breaking change when the installer chooses to;
+**OT1** answers each consumer object in its own type's shape, with one OpenAPI schema per type; **AS1** keeps
+assistants signed in, with limits an administrator sets (migration `20261205_01`); **AG5** lets an assistant
+remove records, relationships and values inside its own unsubmitted change set; **UI1** and **UI2** rebuild
+the banner of a change set under another model version and show its move preview while it runs. The release
+review found 28 defects (R173-F1 to F28, F19 needing no change) and the browser block one more (F29), all
+fixed; the heaviest: cancels racing a preview's end, a parent block's narrowing not seen as breaking, and the
+upgrade script refusing an alpha's release. The next release is 0.15 (the interface language), the last
+before 1.0.
+
 ## 0.17.2 — released 2026-11-15
 
 Internal work and fixes after 0.17.1, reviewed as a release

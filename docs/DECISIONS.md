@@ -1732,8 +1732,8 @@ the consumer APIs alike (ROADMAP), with no API keys and no credential in a URL (
   opaque, stored hashed and rotated on every use; a reused one ends the session, except an
   assistant's (0.17 AS-D1, amending D251 for assistants only: any refresh token an assistant's
   session was given renews it, since several windows share one sign-in and each renews on its own,
-  a spent one only while it was issued less than the days without use ago (AS-D4: later it is
-  refused as `invalid_grant` and the session goes on; the remaining risk is that a copied spent token
+  one that is not the session's newest, used or not, only while it was issued less than the days
+  without use ago (AS-D4: later it is refused as `invalid_grant` and the session goes on; the remaining risk is that a copied spent token
   stays usable within that window, as long as the session lives, and is never found out as reuse);
   its limits are its own, 30 days without use and 90 in all, set on the Agent access page,
   AS-D2/AS-D3). The frontend and the
@@ -1951,8 +1951,10 @@ example showed one object with the fields of all of them.
   its public name, with the fields of OT-D1 and OT-D2, each required (blocks served on request optional).
   `Object` is a `oneOf` over them with a `discriminator` on `objectType` and no written `mapping` (the schema
   name equals the `objectType` value, so the implicit mapping is right and a reference page labels each choice
-  once); a public name equal to one of the document's own schema names takes the `Object_` prefix and a mapping
-  entry. One class (`TypeHolding`, `engine/model/consumer_contract.py`) decides "the type holds it", for
+  once). A public name that is not a valid schema name, starts with `Projection_` or equals one of the
+  document's own schema names takes the `Object_` prefix (characters outside letters, digits, `.`, `_` and `-`
+  become `_`) and a mapping entry; when the prefixed name is taken too (by an own schema or another type), `_2`,
+  `_3` and so on follow, as `type_schema_names` writes them. One class (`TypeHolding`, `engine/model/consumer_contract.py`) decides "the type holds it", for
   the composed answer, the schemas and the contract, so they cannot differ.
 - **OT-D4: examples per type, from the model.** Every response whose body holds objects carries one named
   example per exposed type (a list, its own type's), written from the schemas; no record is read.

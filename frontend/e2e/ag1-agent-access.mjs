@@ -81,6 +81,11 @@ async function whenOn() {
     await limits.getByLabel("Signed out after no use for").fill("100");
     await limits.getByText("Must be at least the days without use.").waitFor();
     assert.equal(await limits.getByRole("button", { name: "Save" }).isDisabled(), true, "Save waits for valid days");
+    await limits.getByLabel("Signed out after no use for").fill("0");
+    await limits.getByText("Enter a whole number of days from 1 to 365.").first().waitFor();
+    assert.equal(await limits.getByRole("button", { name: "Save" }).isDisabled(), true, "Save waits for days in range");
+    await limits.getByLabel("Signed out after no use for").fill("100");
+    await limits.getByText("Must be at least the days without use.").waitFor();
     await shot("sign-ins-dialog-refused-1440");
     await accessible(page, "as1-sign-ins-dialog");
     await limits.getByLabel("Signed out after no use for").fill("10");
@@ -225,6 +230,10 @@ async function whenOn() {
     await accessible(page, "as1-sign-ins-dialog-390");
     await page.keyboard.press("Escape");
     checks.push("at 390px the page and its dialog have no horizontal page scroll and no axe violation");
+
+    // The limits the run changed go back to the defaults.
+    const restored = await api("/agent-access", { sessionIdleDays: 30, sessionDays: 90 }, "PATCH");
+    assert.deepEqual([restored.sessionIdleDays, restored.sessionDays], [30, 90]);
   } catch (error) {
     console.error(
       harness

@@ -183,3 +183,40 @@ def test_a_filter_may_match_the_relationship_but_the_object_may_not():
         }
 
     assert _refused(elsewhere=unbound).path == "/consumerApis/rdm/filters/label/matchOn/0"
+
+
+def test_a_parent_block_that_only_some_objects_carry_any_more_is_breaking():
+    """R173-F3: ``parent.<block>`` is required on a type's objects while every possible parent holds
+    the block. A new possible parent that is not an end of the relation makes it optional, which
+    breaks a consumer that relied on it; the block staying required, or becoming required, does not."""
+    from app.engine.model.consumer_contract import OutputContract, _type_output_changes
+
+    block = "parent.token"
+
+    def contract(required: frozenset[str]) -> OutputContract:
+        return OutputContract(
+            types={"item": "Item"},
+            fields={},
+            projections={block: {}},
+            match=None,
+            lists={},
+            parameters={},
+            type_outputs={"item": frozenset({block})},
+            type_required={"item": required},
+        )
+
+    every, some = contract(frozenset({block})), contract(frozenset())
+    changes = _type_output_changes(every, some)
+    assert [text for _path, text in changes] == [
+        "no longer carries related block 'parent.token' on every 'Item' object"
+    ]
+    assert _type_output_changes(some, every) == []
+    assert _type_output_changes(every, every) == []
+
+
+def test_the_holding_names_the_parent_blocks_every_possible_parent_holds():
+    from app.engine.model.consumer_contract import TypeHolding
+
+    holding = TypeHolding.__new__(TypeHolding)
+    holding.parent_blocks = lambda key: {"parent.a": True, "parent.b": False}  # type: ignore[method-assign]
+    assert holding.required_outputs("any") == frozenset({"parent.a"})

@@ -114,6 +114,16 @@ print(json.dumps({'target': generated('a').model, 'leftOut': world.key('C'), 're
     });
     // V1's model and workspace are set up after the other surfaces are captured, so their
     // catalogues and dialogs show the models they always showed.
+    /** Reads until the state is reached; fails when 30 s pass without it. */
+    const reach = async (read, state, what) => {
+      let found;
+      for (let attempt = 0; attempt < 300 && found?.state !== state; attempt += 1) {
+        if (attempt) await page.waitForTimeout(100);
+        found = await read();
+      }
+      if (found?.state !== state) throw new Error(`${what} did not reach "${state}" in 30 s (state ${found?.state})`);
+      return found;
+    };
     let probeX1;
     let probeX2;
     const probeRecords = [];
@@ -131,10 +141,7 @@ print(json.dumps({'target': generated('a').model, 'leftOut': world.key('C'), 're
         targetReleaseId: probeX2.id,
         expectedVersion: current.version,
       });
-      for (let attempt = 0; attempt < 300; attempt += 1) {
-        if ((await api(`/jobs/${job.id}`)).state === "awaiting_confirmation") break;
-        await page.waitForTimeout(100);
-      }
+      await reach(() => api(`/jobs/${job.id}`), "awaiting_confirmation", "the migration preview");
       await page.goto(`${uiUrl}/settings/model/migrations/${job.id}`);
       await page.getByRole("group", { name: "Items by outcome" }).waitFor();
       await page.getByRole("cell", { name: "Twelve" }).waitFor();
@@ -289,6 +296,7 @@ print(json.dumps({'target': generated('a').model, 'leftOut': world.key('C'), 're
     // moved to the next release with a change set left behind on the first.
     let moveJobs;
     const setUpMoveJobs = async () => {
+      if (!probeX1 || !probeX2) throw new Error("setUpMoveJobs needs the probe releases: run setUpProbe first");
       const x1 = probeX1;
       await api("/workspaces", { key: "probe-c", label: "Probe C", modelReleaseId: x1.id });
       const changeSet = await api("/workspaces/probe-c/change-sets", { name: "Autumn labels", source: "currentLive" });
@@ -297,21 +305,13 @@ print(json.dumps({'target': generated('a').model, 'leftOut': world.key('C'), 're
         targetReleaseId: probeX2.id,
         expectedVersion: assignment.version,
       });
-      let previewed;
-      for (let attempt = 0; attempt < 300; attempt += 1) {
-        previewed = await api(`/jobs/${migration.id}`);
-        if (previewed.state === "awaiting_confirmation") break;
-        await page.waitForTimeout(100);
-      }
+      const previewed = await reach(() => api(`/jobs/${migration.id}`), "awaiting_confirmation", "the move preview");
       await api(`/jobs/${migration.id}/confirm`, {
         expectedVersion: previewed.migration.expectedVersion,
         expectedFeedPosition: previewed.migration.feedPosition,
         acceptLoss: true,
       });
-      for (let attempt = 0; attempt < 300; attempt += 1) {
-        if ((await api(`/jobs/${migration.id}`)).state === "completed") break;
-        await page.waitForTimeout(100);
-      }
+      await reach(() => api(`/jobs/${migration.id}`), "completed", "the move");
       moveJobs = { changeSet, x1, application: probe.records[0].applicationKey };
     };
     const fakeJob = (overrides) => ({
@@ -441,10 +441,7 @@ print(json.dumps({'target': generated('a').model, 'leftOut': world.key('C'), 're
         sourceWorkspaceKey: "move-from",
         targetWorkspaceKey: "move-to",
       });
-      for (let attempt = 0; attempt < 300; attempt += 1) {
-        if ((await api(`/model-mappings/${mapping.key}/inference`)).state === "completed") break;
-        await page.waitForTimeout(100);
-      }
+      await reach(() => api(`/model-mappings/${mapping.key}/inference`), "completed", "the mapping inference");
       const current = await api(`/model-mappings/${mapping.key}`);
       await api(`/model-mappings/${mapping.key}/inference/application`, { expectedVersion: current.version });
       // One type left out, so the report has a reason to show.

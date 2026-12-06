@@ -32,6 +32,7 @@ export function RecordChecklist({
   label,
   objectTypeKeys,
   heldTypeKeys = [],
+  kept,
   workspaceKey,
   records,
   chosen,
@@ -46,6 +47,8 @@ export function RecordChecklist({
   objectTypeKeys: readonly string[];
   /** Types of ticked records that are not searched, listed under their heading so they stay visible. */
   heldTypeKeys?: readonly string[];
+  /** Records that stay listed, ticked or not, though the search does not find them (held records of a refused type). */
+  kept?: readonly ChecklistRecord[];
   workspaceKey?: string;
   /** The records to choose from; omitted, every record of the types is searched. */
   records?: readonly ChecklistRecord[];
@@ -103,10 +106,15 @@ export function RecordChecklist({
       ? found.records
       : undefined;
   const chosenIds = new Set(chosen.map((record) => record.id));
-  // The ticked records stay on top, whether or not the search finds them.
+  // The ticked records stay on top, whether or not the search finds them; the kept ones stay listed.
+  const keptRows = (kept ?? []).filter(
+    (record) => !chosenIds.has(record.id) && (!term || record.name.toLowerCase().includes(term)),
+  );
+  const keptIds = new Set(keptRows.map((record) => record.id));
   const rows = [
     ...chosen.filter((record) => !term || record.name.toLowerCase().includes(term)),
-    ...(listed ?? []).filter((record) => !chosenIds.has(record.id)),
+    ...keptRows,
+    ...(listed ?? []).filter((record) => !chosenIds.has(record.id) && !keptIds.has(record.id)),
   ];
   const listedTypes = [...objectTypeKeys, ...heldTypeKeys.filter((type) => !objectTypeKeys.includes(type))];
   const groups = listedTypes.length > 1 ? listedTypes : [undefined];

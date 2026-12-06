@@ -658,4 +658,48 @@ describe("a relationship the record does not meet its own end of (0.9 K7, D172)"
     expect(screen.queryByText(/can have this relationship/)).toBeNull();
     expect(screen.queryByRole("button", { name: /^About / })).toBeNull();
   });
+
+  it("offers no Change on a held relationship the record does not meet its own end of, and offers it when it does", async () => {
+    const single: EngineModel = {
+      ...model,
+      objectTypeRelations: model.objectTypeRelations.map((allowed) =>
+        allowed.relationTypeKey === "domain-cites-codelist" ? { ...allowed, cardinality: "many-to-one" } : allowed,
+      ),
+    };
+    vi.mocked(api.relations).mockResolvedValue({
+      items: [
+        {
+          direction: "outgoing",
+          relation: {
+            id: "held",
+            relationTypeKey: "domain-cites-codelist",
+            fromObjectId: domainObject.id,
+            toObjectId: codelistObject.id,
+            attributes: {},
+            version: 1,
+          },
+          object: codelistObject,
+        },
+      ],
+      nextCursor: null,
+      relationSets: [
+        {
+          relationTypeKey: "domain-cites-codelist",
+          fromObjectTypeKey: "domain",
+          toObjectTypeKey: "codelist",
+          direction: "outgoing",
+          relationSetVersion: 7,
+        },
+      ],
+    });
+    vi.mocked(api.objects).mockResolvedValue({ items: [], nextCursor: null });
+    const refused = render(<RelationsPanel model={single} object={domainObject} panel={citing} onOpen={vi.fn()} />);
+    expect(await screen.findByText(codelistObject.name)).toBeInTheDocument();
+    await waitFor(() => expect(api.objects).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Change / })).toBeNull());
+    refused.unmount();
+    vi.mocked(api.objects).mockResolvedValue({ items: [domainObject], nextCursor: null });
+    render(<RelationsPanel model={single} object={domainObject} panel={citing} onOpen={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: /^Change / })).toBeInTheDocument();
+  });
 });

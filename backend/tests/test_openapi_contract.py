@@ -644,9 +644,13 @@ def test_base_0_7_wp12_openapi_document_is_locked():
     # `example.json`, their `400 UNKNOWN_OBJECT_TYPE` and the reference text that names them.
     # Re-baselined for 0.17.3 UI2 (additive): `step` on a job (`JobStep`: `key`, `number`, `of`, null unless
     # a migration is running) and `changeSetId` on `GET /jobs`, with the reference text that names them.
+    # Re-baselined for R173-F2 (descriptions only): `409 JOB_NOT_STOPPABLE` on POST /jobs/{job_id}/cancel
+    # (its description and its error line); no path or schema changed. Computed in a clean copy of HEAD
+    # plus the package's files.
+    # Re-baselined for 0.17.3: info.version only (the hash with 0.17.2 is the one above).
     canonical_schema = json.dumps(app.openapi(), sort_keys=True, separators=(",", ":"))
     assert hashlib.sha256(canonical_schema.encode()).hexdigest() == (
-        "0e545d008d78ad6e9c5cbf4ca9e7af4461a30b074311e7b681aaea14010e7b5c"
+        "7930dbd71ef27ddf8bcd66e11b8916073f9211b932fbb29f5684f861ba0602e3"
     )
 
 

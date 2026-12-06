@@ -1166,7 +1166,11 @@ def token(
                 application_id=application.id if application is not None else None,
             )
         except sessions.SessionRefused:
-            response = _error(400, "invalid_grant", "The session has ended; sign in again")
+            response = _error(
+                400,
+                "invalid_grant",
+                "This refresh token renews no session; use the newest one or sign in again",
+            )
             if application is None:
                 _clear_refresh_cookie(response, settings)
             return response

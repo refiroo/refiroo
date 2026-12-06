@@ -11,10 +11,8 @@ consumers read (C-D17). A definition whose contract loses or changes anything it
 needs a higher ``contractVersion``; removing a whole definition is a warning (C-D18).
 """
 
-from collections import OrderedDict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from threading import Lock
 from typing import Any
 
 from ...common.json_pointer import pointer_segment
@@ -129,6 +127,11 @@ class TypeHolding:
                 found[name] = all(held)
         return found
 
+    def required_outputs(self, type_key: str) -> frozenset[str]:
+        """The outputs of ``type_key`` an object always carries that others carry only sometimes: the
+        ``parent.<block>`` names every possible parent type holds (the schema marks them required)."""
+        return frozenset(name for name, every in self.parent_blocks(type_key).items() if every)
+
     def outputs(self, type_key: str) -> frozenset[str]:
         """The outputs an object of ``type_key`` carries: the roles and attributes whose sources the type
         holds, the parent, path and hierarchy, the blocks whose relation the type is an end of, and
@@ -155,31 +158,20 @@ class TypeHolding:
         return frozenset(found)
 
 
-_HOLDINGS: OrderedDict[tuple[int, int], tuple[EngineModel, ConsumerApiDefinition, TypeHolding]] = (
-    OrderedDict()
-)
-_HOLDINGS_KEPT = 64
-_HOLDINGS_LOCK = Lock()
-
-
 def type_holding(model: EngineModel, definition: ConsumerApiDefinition) -> TypeHolding:
-    """The :class:`TypeHolding` of a definition over a model, kept per pair so a read does not rebuild it.
+    """The :class:`TypeHolding` of a definition over a model, kept on the model like its compiled
+    definitions, so a read does not rebuild it and it lives and goes with the release (R173-F4).
 
-    A model and a definition are frozen for as long as they live, and a release the registry loads is one
-    ``EngineModel`` object, so the pair is the key (by identity: they are not hashable). The entry holds
-    both objects, so an identity cannot be reused while it is kept; a new release is a new object and
-    never meets an old entry. The newest ``_HOLDINGS_KEPT`` pairs stay."""
-    key = (id(model), id(definition))
-    with _HOLDINGS_LOCK:
-        kept = _HOLDINGS.get(key)
-        if kept is not None:
-            _HOLDINGS.move_to_end(key)
-            return kept[2]
+    A definition is frozen and held by the model, so it is the key (by identity: it is not hashable);
+    the entry keeps the definition, so an identity cannot be reused while it is kept."""
+    kept: dict[int, tuple[ConsumerApiDefinition, TypeHolding]] | None = model._type_holdings
+    if kept is None:
+        kept = model._type_holdings = {}
+    found = kept.get(id(definition))
+    if found is not None and found[0] is definition:
+        return found[1]
     holding = TypeHolding(model, definition)
-    with _HOLDINGS_LOCK:
-        _HOLDINGS[key] = (model, definition, holding)
-        while len(_HOLDINGS) > _HOLDINGS_KEPT:
-            _HOLDINGS.popitem(last=False)
+    kept[id(definition)] = (definition, holding)
     return holding
 
 
@@ -400,6 +392,9 @@ class OutputContract:
     operations: frozenset[str] = frozenset()
     # The outputs each exposed type's objects carry (OT-D1, OT-D2, OT-D6).
     type_outputs: dict[str, frozenset[str]] = field(default_factory=dict)
+    # Of those, the parent blocks present on every object of the type (R173-F3): a block that becomes
+    # present on only some of them breaks a consumer that relied on it.
+    type_required: dict[str, frozenset[str]] = field(default_factory=dict)
 
 
 
@@ -489,6 +484,7 @@ def output_contract(model: EngineModel, definition: ConsumerApiDefinition) -> Ou
         },
         operations=frozenset(name for name in ("objects", "xref", "resolve") if definition.offers(name)),
         type_outputs={item.key: holding.outputs(item.key) for item in types},
+        type_required={item.key: holding.required_outputs(item.key) for item in types},
     )
 
 
@@ -769,6 +765,15 @@ def _type_output_changes(old: OutputContract, new: OutputContract) -> list[tuple
             else:
                 continue
             changes.append((path, f"no longer carries {label} '{output}' on '{name}' objects"))
+        # A parent block every object of the type had and only some now have (R173-F3).
+        kept = held & new.type_outputs[key]
+        for output in sorted((old.type_required.get(key, frozenset()) & kept) - new.type_required[key]):
+            changes.append(
+                (
+                    _block_path(output),
+                    f"no longer carries related block '{output}' on every '{name}' object",
+                )
+            )
     return changes
 
 

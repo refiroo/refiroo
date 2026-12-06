@@ -303,15 +303,18 @@ with engine.begin() as connection:
       target.evaluate(() => {
         // Every time is replaced whole by one fixed form, so its width does not depend on the hour's digit
         // count, the month's or the day's, AM or PM, or the time zone.
+        // Real month names only (short or whole): "Decisions 3" and "Market 12" are not dates.
+        const month = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
         const forms = [
-          // A port after any address or host name (the engine's, a provider's, a mail server's), before the
-          // times, whose pattern would otherwise cut into it.
-          [/\b(\d{1,3}(\.\d{1,3}){3}|[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)*):\d{2,5}\b/g, "$1:00000"],
+          // A port after an address or host name of the shapes the screens show (an IP address, localhost, a
+          // dotted name: the engine's, a provider's, a mail server's), before the times, whose pattern would
+          // otherwise cut into it. A word and a number ("Step:12") are left alone.
+          [/\b(\d{1,3}(?:\.\d{1,3}){3}|localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+):\d{2,5}\b/g, "$1:00000"],
           // "today, 03:20 PM", "yesterday, …", "Nov 18, …": the day's word depends on the zone and the day.
-          [/(today|yesterday|[A-Z][a-z]{2} \d{1,2}(, \d{4})?), (?<![\d.:])\d{1,2}:\d{2}( ?[AP]M)?/g, "today, 00:00 AM"],
+          [new RegExp(`(today|yesterday|\\b${month} \\d{1,2}(, \\d{4})?), (?<![\\d.:])\\d{1,2}:\\d{2}( ?[AP]M)?`, "g"), "today, 00:00 AM"],
           // A day shown without a time: "Nov 18", "Nov 18, 2026", "18 Nov 2026".
-          [/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}(, \d{4})?\b/g, "Jan 00, 0000"],
-          [/\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*( \d{4})?\b/g, "Jan 00, 0000"],
+          [new RegExp(`\\b${month} \\d{1,2}(, \\d{4})?\\b`, "g"), "Jan 00, 0000"],
+          [new RegExp(`\\b\\d{1,2} ${month}( \\d{4})?\\b`, "g"), "Jan 00, 0000"],
           [/\d{1,2}\/\d{1,2}\/\d{4}/g, "00/00/0000"],
           [/\d{4}-\d{2}-\d{2}/g, "0000-00-00"],
           [/(?<![\d.:])\d{1,2}:\d{2}(:\d{2})?( ?[AP]M)?/g, "00:00 AM"],

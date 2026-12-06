@@ -111,10 +111,7 @@ export function ChangeSetMigration({
   const direction = workspace ? `${live} → ${changeSetVersion}` : `${changeSetVersion} → ${live}`;
   const state = executing ? "Moving" : (STATE_WORDS[job.state] ?? job.state);
   return (
-    <article
-      className={`model-mismatch-job ${workspace ? "move" : "update"}${waiting ? " ready" : ""}`}
-      aria-live="polite"
-    >
+    <article className={`model-mismatch-job ${workspace ? "move" : "update"}${waiting ? " ready" : ""}`}>
       <div className="model-mismatch-job-head">
         <h3>
           {workspace ? "Move the workspace back" : "Update the change set"}

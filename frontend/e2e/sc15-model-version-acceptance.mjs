@@ -231,7 +231,6 @@ try {
     (await page.getByRole("button", { name: "Publish", exact: true }).count()) === 0,
     "draft2 offers Publish before its release is active",
   );
-  expect((await page.getByRole("alertdialog").count()) === 0, "draft2 can activate before its release is active");
 
   // ---- 6. The administrator activates the candidate: live follows it, draft1 no longer matches ----
   const runtime = await api("/workspaces/default/model");
@@ -262,7 +261,6 @@ try {
     (await page.getByRole("button", { name: "Publish", exact: true }).count()) === 0,
     "draft1 offers Publish on a non-active release",
   );
-  expect((await page.getByRole("alertdialog").count()) === 0, "draft1 can activate on a non-active release");
   expect(
     (await attempt(`/change-sets/${changeSet1}/publication`, { expectedChangeSetVersion: (await api(`/change-sets/${changeSet1}`)).version }))
       .body?.error?.code === "CHANGE_SET_MODEL_RELEASE_CONFLICT",

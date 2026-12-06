@@ -144,6 +144,23 @@ def _owner_release(
     return cache[(kind, owner_id)]
 
 
+def analyze_captured(session: Session) -> None:
+    """Gather statistics for the tables a capture just filled, once the capture is committed.
+
+    Autovacuum analyzes them minutes later, and until then the planner takes the new owner's
+    records for one row: a change set started from a large live copy read its first tree level in
+    seconds (a nested loop of one index scan per record), and the browser gave up on it (C5
+    volume runner, 2026-12). Run after the commit, so the table lock is held for the analysis
+    alone, not the capture; it waits for an autovacuum analysis already running.
+    """
+    session.execute(
+        text(
+            "ANALYZE change_set_base_objects, change_set_base_relations, snapshot_attribute_values"
+        )
+    )
+    session.commit()
+
+
 def copy_live(session: Session, owner_kind: str, owner_id: str, workspace_key: str) -> None:
     """Freeze live records, relationships and typed values with three set statements.
 

@@ -702,3 +702,22 @@ def test_a_relation_type_used_both_ways_is_containment_only_to_a_child_type(mixe
         item["toObject"]["objectId"]
         for item in every(client, change_set["id"], "relation", containment=True)
     }
+
+
+def test_a_current_live_change_set_has_statistics_for_its_captured_base(edited):
+    """The planner knows the captured base when the change set is returned, not after autovacuum.
+
+    Until the tables are analyzed, the new base reads as one row: a large capture's first tree
+    level took seconds (R173-F29). Autovacuum's naptime is longer than this test.
+    """
+    with get_engine().connect() as connection:
+        analyzed = {
+            row[0]
+            for row in connection.execute(
+                text(
+                    "SELECT DISTINCT tablename FROM pg_stats WHERE tablename IN "
+                    "('change_set_base_objects', 'snapshot_attribute_values')"
+                )
+            )
+        }
+    assert analyzed == {"change_set_base_objects", "snapshot_attribute_values"}

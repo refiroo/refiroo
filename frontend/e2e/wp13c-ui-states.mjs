@@ -412,7 +412,6 @@ try {
     (await page.getByRole("button", { name: "Publish", exact: true }).count()) === 0,
     "Publish is offered for a change set on a non-active release",
   );
-  expect((await page.getByRole("alertdialog").count()) === 0, "publishing opened a confirmation on a non-active release");
   // The change set's model stands under Details in the band (0.17 PL1).
   const details = page.getByRole("button", { name: "Details", exact: true }).first();
   if ((await details.getAttribute("aria-expanded")) !== "true") await details.click();

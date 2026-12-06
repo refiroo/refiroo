@@ -451,10 +451,11 @@ def test_an_assistant_removes_only_inside_its_own_unsubmitted_change_set(world):
     removes the large branch after reading its impact (counts and a capped list, the full token); a
     cascade without that token is refused. The change set's changes show the removals, the removed
     rows say the assistant made them, and nothing live changed. A colleague's change set is not
-    found, a record type outside the grants is refused, and once submitted its own change set
-    refuses a removal."""
+    found, and once submitted its own change set refuses a removal, clearing a value and removing a
+    relationship (a record type outside the grants is refused in the next case)."""
     old, new, mistaken = (world.made("K", name) for name in ("Old K", "New K", "Mistaken K"))
     branch = world.made("H", "Branch", values={"H.rank": 7})
+    ranked = world.made("H", "Ranked", values={"H.rank": 3})
     live_relation = ok(world.relate("Bnn", branch["id"], old["id"]), 201)
     big = world.made("H", "Big branch")
     children = {world.made("H", f"Leaf {n}", parent=big["id"])["id"] for n in range(52)}
@@ -635,24 +636,45 @@ def test_an_assistant_removes_only_inside_its_own_unsubmitted_change_set(world):
         expectedVersion=old["version"],
     )
     assert frozen.startswith("CHANGE_SET_SUBMITTED:"), frozen
+    frozen_clear = _refusal(
+        world,
+        token,
+        "clear_field",
+        **_stage(change_set),
+        id=ranked["id"],
+        attributeTypeKey=world.key("H.rank"),
+        expectedVersion=ranked["version"],
+    )
+    assert frozen_clear.startswith("CHANGE_SET_SUBMITTED:"), frozen_clear
+    frozen_relation = _refusal(
+        world,
+        token,
+        "remove_relation",
+        **_stage(change_set),
+        id=moved["id"],
+        expectedVersion=moved["version"],
+    )
+    assert frozen_relation.startswith("CHANGE_SET_SUBMITTED:"), frozen_relation
 
 
 @pytest.mark.journey("J53.6")
 @pytest.mark.settings(**ON)
-@pytest.mark.structures("H", "K")
+@pytest.mark.structures("H", "H.rank", "K", "R", "Bnn")
 def test_an_assistant_cannot_remove_a_record_type_its_person_may_not_change(world):
     """Given a person narrowed to one record type and their assistant's change set. Then removing
-    a record of another type, and reading what its removal would take, are refused as the routes
-    refuse them."""
-    other = world.made("K", "Not theirs")
-    _person, _own, token = _contributor(world, "sana", recordTypes=[world.key("H")])
+    a record of another type, reading what its removal would take, clearing a value of it and
+    removing a relationship of it are refused as the routes refuse them."""
+    other = world.made("H", "Not theirs", values={"H.rank": 4})
+    theirs = world.made("K", "Theirs")
+    link = ok(world.relate("Bnn", other["id"], theirs["id"]), 201)
+    _person, _own, token = _contributor(world, "sana", recordTypes=[world.key("R")])
     change_set = _started(world, token, "Narrowed")
     refused_removal = _refusal(
         world,
         token,
         "remove_record",
         **_stage(change_set),
-        objectType=world.key("K"),
+        objectType=world.key("H"),
         id=other["id"],
         expectedVersion=other["version"],
     )
@@ -662,7 +684,26 @@ def test_an_assistant_cannot_remove_a_record_type_its_person_may_not_change(worl
         token,
         "record_removal_impact",
         changeSetId=change_set["id"],
-        objectType=world.key("K"),
+        objectType=world.key("H"),
         id=other["id"],
     )
     assert impact.startswith("FORBIDDEN:"), impact
+    cleared = _refusal(
+        world,
+        token,
+        "clear_field",
+        **_stage(change_set),
+        id=other["id"],
+        attributeTypeKey=world.key("H.rank"),
+        expectedVersion=other["version"],
+    )
+    assert cleared.startswith("FORBIDDEN:"), cleared
+    unlinked = _refusal(
+        world,
+        token,
+        "remove_relation",
+        **_stage(change_set),
+        id=link["id"],
+        expectedVersion=link["version"],
+    )
+    assert unlinked.startswith("FORBIDDEN:"), unlinked

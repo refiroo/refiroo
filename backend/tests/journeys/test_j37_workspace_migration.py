@@ -535,6 +535,35 @@ def test_cancel_a_waiting_preview(world):
     assert _state(world, key, made) == before
 
 
+@pytest.mark.journey("J37.3")
+@pytest.mark.structures(*BOTH)
+def test_a_running_confirmed_migration_cannot_be_stopped(world, monkeypatch):
+    """Given a confirmed migration that runs (R173-F2). When it is cancelled meanwhile, then the
+    answer is 409 JOB_NOT_STOPPABLE, no cancel request is recorded, and the migration completes."""
+    from app.engine.model import migrations
+
+    key, _made, _citation = _workspace(world)
+    x2 = world.install(_x2(world, "count-integer"), name="Probe")
+    job = _previewed(world, key, x2["id"])
+    ok(_confirm(world, job, acceptLoss=True), 202)
+
+    checking = migrations._Migration.refusals
+    answers = []
+
+    def refusals(self, *, listing):
+        if not listing and not answers:
+            answers.append(
+                refused(world.api.post(f"/jobs/{job['id']}/cancel"), 409, "JOB_NOT_STOPPABLE")
+            )
+        return checking(self, listing=listing)
+
+    monkeypatch.setattr(migrations._Migration, "refusals", refusals)
+    _run(world)
+    assert answers
+    done = ok(world.api.get(f"/jobs/{job['id']}"))
+    assert done["state"] == "completed" and done["cancelRequestedAt"] is None
+
+
 @pytest.mark.journey("J37.4")
 @pytest.mark.structures(*BOTH)
 def test_a_stale_review_is_refused(world):

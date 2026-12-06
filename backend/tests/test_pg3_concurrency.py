@@ -852,6 +852,34 @@ def test_a_cancel_request_is_answered_while_a_chunk_runs(client, workspace, at_l
     assert job_domains(workspace) == CHUNK
 
 
+def test_a_cancel_read_as_running_cancels_the_preview_the_worker_just_committed(
+    client, workspace, monkeypatch
+):
+    """R173-F1: the job is read `running`; before the stop is written the worker commits
+    `awaiting_confirmation`. The stop then matches no row, and the request cancels the waiting
+    preview instead of answering a contradictory `409 JOB_FINISHED`."""
+    from app.engine.jobs import background
+
+    queued = queue(client, workspace, 2)
+    with SessionLocal() as session:
+        session.execute(update(Job).where(Job.id == queued["id"]).values(state="running"))
+        session.commit()
+    stop = background.request_stop
+
+    def worker_commits_first(session: Session, *where: Any) -> int:
+        with SessionLocal() as other:
+            other.execute(
+                update(Job).where(Job.id == queued["id"]).values(state="awaiting_confirmation")
+            )
+            other.commit()
+        return stop(session, *where)
+
+    monkeypatch.setattr(background, "request_stop", worker_commits_first)
+    cancel = client.post(f"/api/v1/jobs/{queued['id']}/cancel")
+    assert cancel.status_code == 202, cancel.text
+    assert cancel.json()["state"] == "cancelled"
+
+
 def test_an_atomic_job_cancelled_between_items_rolls_back(client, workspace, at_lock, monkeypatch):
     """Held while it decides its second item, after the first (PG3b: the items are decided, then
     written together): the cancel request answered meanwhile stops the job before it writes, and

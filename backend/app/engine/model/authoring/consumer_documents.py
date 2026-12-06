@@ -75,8 +75,14 @@ def draft_schema(
 ) -> dict[str, Any]:
     """The JSON Schema of the object message: the OpenAPI document's ``Object`` (a union of the types'
     schemas) and what it refers to; with ``object_type`` (a public name) that one type's schema (OT-D5)."""
-    # Only the schemas are taken, so the token URL is never read.
     model, definition = _compiled(draft, key)
+    return _schema_of(model, definition, resolve_max_items=resolve_max_items, object_type=object_type)
+
+
+def _schema_of(
+    model: EngineModel, definition: Any, *, resolve_max_items: int, object_type: str | None
+) -> dict[str, Any]:
+    # Only the schemas are taken, so the token URL is never read.
     document = consumer_openapi(
         model, definition, root_path="", resolve_max_items=resolve_max_items, token_url=""
     )
@@ -102,10 +108,10 @@ def draft_example(
 ) -> dict[str, Any]:
     """One object message valid against :func:`draft_schema`; of ``object_type`` when named, else of the
     first type the definition exposes (OT-D5)."""
+    model, definition = _compiled(draft, key)  # once: the draft compiles for each call
     if object_type is None:
-        _model, definition = _compiled(draft, key)
         object_type = next(iter(definition.objectTypes.values())).publicName
-    schema = draft_schema(draft, key, resolve_max_items=resolve_max_items, object_type=object_type)
+    schema = _schema_of(model, definition, resolve_max_items=resolve_max_items, object_type=object_type)
     return example_of(schema, schema.get("$defs", {}), "", object_type)
 
 

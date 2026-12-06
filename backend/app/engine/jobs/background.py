@@ -28,6 +28,7 @@ from .store import (
     confirm_job,
     job_parameter,
     load_job,
+    previewing,
     request_fingerprint,
     start_job,
     store_inputs,
@@ -119,28 +120,39 @@ def request_cancel(session: Session, job_id: str, *, files: JobFiles, retention_
     the request never waits for a chunk. A preview waiting for confirmation, which no worker
     claims, is cancelled at once and its file removed (D87)."""
     job = load_job(session, job_id)
-    if job.state == AWAITING:
-        session.refresh(job, with_for_update=True)
-        if job.state == AWAITING:
-            cancel_waiting(session, job, retention_days=retention_days)
-            session.commit()
-            files.remove(job.id)
-            session.refresh(job)
-            return job
-    stopped = request_stop(session, Job.sequence_id == job.sequence_id)
-    if stopped != 1:
-        session.rollback()
-        session.refresh(job)
+    if job.state == "running" and job.kind == "migration" and not previewing(job):
         raise api_error(
             409,
-            "JOB_FINISHED",
-            f"Job '{job.id}' is {job.state}; only a queued, running or waiting job can be "
-            "cancelled",
+            "JOB_NOT_STOPPABLE",
+            f"Job '{job.id}' is a running migration; a confirmed migration commits whole or not "
+            "at all and cannot be stopped",
             {"jobId": job.id, "state": job.state},
         )
-    session.commit()
-    session.refresh(job)
-    return job
+    # A job read as running may reach awaiting_confirmation before the stop is written (the worker
+    # commits the preview meanwhile): then the stop matches no row and the waiting branch runs.
+    for _ in range(2):
+        if job.state == AWAITING:
+            session.refresh(job, with_for_update=True)
+            if job.state == AWAITING:
+                cancel_waiting(session, job, retention_days=retention_days)
+                session.commit()
+                files.remove(job.id)
+                session.refresh(job)
+                return job
+        if request_stop(session, Job.sequence_id == job.sequence_id) == 1:
+            session.commit()
+            session.refresh(job)
+            return job
+        session.rollback()
+        session.refresh(job)
+        if job.state != AWAITING:
+            break
+    raise api_error(
+        409,
+        "JOB_FINISHED",
+        f"Job '{job.id}' is {job.state}; only a queued, running or waiting job can be cancelled",
+        {"jobId": job.id, "state": job.state},
+    )
 
 
 def confirm_preview(session: Session, job_id: str) -> Job:

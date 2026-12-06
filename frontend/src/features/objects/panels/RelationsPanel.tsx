@@ -326,7 +326,8 @@ export function RelationsPanel({
   function changeChoice(item: RelationItem) {
     const allowed = allowedFor(item);
     if (!allowed || !holdsOne(allowed, item.direction === "outgoing" ? "from" : "to")) return undefined;
-    return choices.find(
+    // Only a binding the record meets from its own end offers a replacement, as Set does (0.9 K7).
+    return offered.find(
       (choice) =>
         choice.direction === item.direction &&
         choice.relation.relationTypeKey === item.relation.relationTypeKey &&

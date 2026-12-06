@@ -994,6 +994,8 @@ class EngineModel(ModelDefinition):
     consumerApis: tuple[ConsumerApiDocument, ...] | None = _omitted()
     # The internal definitions, expanded once (engine/model/consumer_definitions.py).
     _consumer_apis: Any = None
+    # The per-definition type holdings, kept on first use (engine/model/consumer_contract.py).
+    _type_holdings: Any = None
 
     _attribute_types_by_key: dict[str, AttributeTypeDefinition] = {}
     _object_types_by_key: dict[str, ObjectTypeDefinition] = {}

@@ -17,13 +17,13 @@ from harness_identity import TestClient
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from scenario import W1, ok, refused
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from test_j39_sign_in import PASSWORD, _bearer, _person, _pkce, _used_long_ago
 from test_j39_sign_in import _sign_in as browser_sign_in
 from test_j39_sign_in import address as email_of
 
 from app.engine.identity.passwords import digest
-from app.models.database import SessionRefreshToken
+from app.models.database import AgentAccessSettings, SessionRefreshToken, UserSession
 
 ON = {"MCP_ENABLED": "true"}
 CALLBACK = "http://localhost:43123/callback"
@@ -522,6 +522,38 @@ def _issued_long_ago(world, refresh_token: str, days: int) -> None:
         session.commit()
 
 
+def _session_left(
+    world, refresh_token: str, *, ends_in_days: float, idle_ends_in_days: float
+) -> None:
+    """Set when the token's session ends in all and without use, as that much time passing would."""
+    with world.api.client.app.state.session_factory() as session:
+        token = session.scalar(
+            select(SessionRefreshToken).where(
+                SessionRefreshToken.token_hash == digest(refresh_token)
+            )
+        )
+        held = session.get(UserSession, token.session_id)
+        now = datetime.now(UTC)
+        held.ends_at = now + timedelta(days=ends_in_days)
+        held.idle_ends_at = now + timedelta(days=idle_ends_in_days)
+        session.commit()
+
+
+def _session_id_of(world, refresh_token: str) -> int:
+    with world.api.client.app.state.session_factory() as session:
+        return session.scalar(
+            select(SessionRefreshToken.session_id).where(
+                SessionRefreshToken.token_hash == digest(refresh_token)
+            )
+        )
+
+
+def _ended_reason(world, session_id: int) -> str | None:
+    """Why the session ended; ``None`` while it is not ended."""
+    with world.api.client.app.state.session_factory() as session:
+        return session.get(UserSession, session_id).ended_reason
+
+
 def _tokens_held(world, *refresh_tokens: str) -> int:
     """How many of these refresh tokens the engine still holds (no API shows it)."""
     with world.api.client.app.state.session_factory() as session:
@@ -584,7 +616,8 @@ def test_the_limits_set_on_the_page_decide_when_a_session_ends(world):
     """Given the defaults, an assistant's sign-in ends 30 days ahead unless renewed and 90 days in all
      (the sessions API's end). When an administrator sets 10 days without use and 20 in all,
     then the next renewal ends the session 10 days ahead, as does a new sign-in; with both at 15 a new
-    sign-in ends 15 days ahead, the days in all. The browser keeps its own limits. A change is a
+    sign-in ends 15 days ahead; a renewal never ends it past the days in all (12 in all with 8 left: 8 days
+    ahead). The browser keeps its own limits. A change is a
     security event."""
     shown = ok(world.api.get("/agent-access"))
     assert (shown["sessionIdleDays"], shown["sessionDays"]) == (30, 90)
@@ -626,6 +659,14 @@ def test_the_limits_set_on_the_page_decide_when_a_session_ends(world):
 
     one = ok(world.api.patch("/agent-access", {"sessionIdleDays": 5}))
     assert (one["sessionIdleDays"], one["sessionDays"]) == (5, 15)
+
+    # The days in all bind a renewal (R173-F8): 12 days without use would end the session 12 days
+    # ahead, but with 8 days left of its 12 in all the renewal ends it 8 days ahead, not more.
+    ok(world.api.patch("/agent-access", {"sessionIdleDays": 12, "sessionDays": 12}))
+    late = ok(_sign_in(_browser(world), application, "petra"))
+    _session_left(world, late["refresh_token"], ends_in_days=8, idle_ends_in_days=1)
+    ok(_renew(browser, application, late["refresh_token"]))
+    assert 7 < _assistant_ends(world, "petra", "Claude Code")[-1] <= 8
 
 
 @pytest.mark.journey("J51.8")
@@ -670,6 +711,59 @@ def test_a_spent_token_stops_at_sign_out_a_block_and_the_window(world):
     sweep()
     assert _tokens_held(world, spent) == 0 and _tokens_held(world, newest) == 1
     ok(_renew(browser, application, renewed["refresh_token"]))
+
+
+@pytest.mark.journey("J51.8")
+@pytest.mark.settings(**ON)
+def test_an_older_token_never_used_is_bound_by_the_window_too_and_a_lapsed_session_ends_expired(
+    world,
+):
+    """R173-F9, R173-F10. Given a session whose token B was never used because a window renewed the
+    first token again (C is the newest). When the days without use have passed since B was issued,
+    then B is refused as a used one would be, C still renews and the sweep deletes B. Given another
+    session that lapsed without a renewal or an end, when the sweep runs, then it ends as `expired` and
+    its tokens are deleted."""
+    browser = _browser(world)
+    application = ok(_register(browser), 201)["client_id"]
+    person = _person(world, "petra")
+    _grant(world, "user", person["id"], "reader")
+    sweep = world.api.client.app.state.job_worker.sweep
+
+    first = ok(_sign_in(browser, application, "petra"))["refresh_token"]
+    older = ok(_renew(browser, application, first))["refresh_token"]
+    newest = ok(_renew(browser, application, first))["refresh_token"]
+    _issued_long_ago(world, older, 31)
+    assert _renew(browser, application, older).json()["error"] == "invalid_grant"
+    ok(_renew(browser, application, newest))
+    sweep()
+    assert _tokens_held(world, older) == 0 and _tokens_held(world, newest) == 1
+
+    lapsed = ok(_sign_in(_browser(world), application, "petra"))["refresh_token"]
+    _session_left(world, lapsed, ends_in_days=-1, idle_ends_in_days=-1)
+    lapsed_id = _session_id_of(world, lapsed)
+    assert _ended_reason(world, lapsed_id) is None
+    sweep()
+    assert _ended_reason(world, lapsed_id) == "expired"
+    assert _tokens_held(world, lapsed) == 0
+
+
+@pytest.mark.journey("J51.8")
+@pytest.mark.settings(**ON)
+def test_two_first_saves_of_the_limits_at_once_both_succeed(world):
+    """R173-F11. Given limits never saved. When two administrators save them at the same moment, then
+    both are answered (the later one stands) and no request fails."""
+    with world.api.client.app.state.session_factory() as session:
+        session.execute(delete(AgentAccessSettings))
+        session.commit()
+    bodies = [
+        {"sessionIdleDays": 10, "sessionDays": 20},
+        {"sessionIdleDays": 11, "sessionDays": 21},
+    ]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        answers = list(pool.map(lambda body: world.api.patch("/agent-access", body), bodies))
+    assert [answer.status_code for answer in answers] == [200, 200]
+    final = ok(world.api.get("/agent-access"))
+    assert (final["sessionIdleDays"], final["sessionDays"]) in [(10, 20), (11, 21)]
 
 
 @pytest.mark.journey("J51.8")

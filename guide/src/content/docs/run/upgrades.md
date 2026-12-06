@@ -22,10 +22,10 @@ scripts/upgrade.sh
 ```
 
 It shows the running version and the checkout's. If they are the same, it says so and asks
-before rebuilding (with `--yes` it stops unless `--force` is given); a checkout older than the
-running version is refused.
+before rebuilding (with `--yes` it stops unless `--force` is given; with `--force` alone it does not
+ask); a checkout older than the running version is refused, and `--force` does not change that.
 
-It shows its plan and asks once, then:
+It shows its plan and asks once, after its checks and before it changes anything, then:
 
 1. checks Docker, the environment file, the running database and the free space for the backup;
 2. writes the backup to `/opt/refiroo/backups` (`--backups DIR` for another folder): the database

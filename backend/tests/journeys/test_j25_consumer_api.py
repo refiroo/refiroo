@@ -191,6 +191,37 @@ def test_each_type_answers_with_the_fields_and_blocks_it_holds(world):
         schema(public).validate({key: value for key, value in item.items() if key != "matchScore"})
 
 
+@pytest.mark.journey("J25")
+@pytest.mark.structures(*API)
+def test_an_unbound_field_with_a_default_is_absent(world):
+    """OT-D1 (R173-F6). Given a consumer API whose number field has a default and which only the ledger
+    binds. When a ledger and a token are read by ID. Then the ledger carries the field and the token has
+    no such field, not even the default, in the answer and in its schema."""
+    model = _model(world, "default-unbound")
+    _journey_api(model)["object"]["fields"]["number"] = {
+        "from": world.key("R.u"),
+        "default": "none",
+    }
+    draft, compiled = _compile(world, model)
+    assert compiled["valid"] is True
+    ok(world.activate(ok(_install(world, draft), 201)["id"]))
+    ledger = world.made("R", "Default ledger")
+    token = world.made("K", "Default token")
+    api = "/api/consumer/journey-api/v1"
+
+    assert "number" in ok(world.api.get(f"{api}/objects/{ledger['id']}"))
+    answer = ok(world.api.get(f"{api}/objects/{token['id']}"))
+    assert "number" not in answer
+    schema = ok(
+        world.api.get(
+            f"/model-drafts/{draft['id']}/consumer-apis/journey-api/schema.json",
+            objectType="Token",
+        )
+    )
+    assert "number" not in schema["properties"]
+    Draft202012Validator(schema).validate(answer)
+
+
 @pytest.mark.journey("J25.1")
 @pytest.mark.structures(*API)
 def test_a_field_leaving_a_type_needs_a_new_version_and_one_joining_does_not(world):

@@ -1540,30 +1540,35 @@ def test_an_assistant_reaches_the_engine_through_agent_access(security):
         summary="Whether assistants can reach the instance, where and under which limits",
     )
     assert status["enabled"] is True and status["url"].endswith("/mcp")
-    limits = s.call(
-        "PATCH",
-        "/api/v1/agent-access",
-        body={
-            "sessionIdleDays": 14,
-            "sessionDays": 60,
-            "expectedVersion": status["sessionLimitsVersion"],
-        },
-        status=200,
-        record="limits",
-        summary="Set how long an assistant stays signed in",
-    )
-    assert (limits["sessionIdleDays"], limits["sessionDays"]) == (14, 60)
-    s.call(
-        "PATCH",
-        "/api/v1/agent-access",
-        body={"sessionIdleDays": 90},
-        status=422,
-        code="AGENT_SESSION_LIMITS_INVALID",
-    )
-    # The shared database goes back to the defaults for the calls that follow.
-    s.call(
-        "PATCH", "/api/v1/agent-access", body={"sessionIdleDays": 30, "sessionDays": 90}, status=200
-    )
+    try:
+        limits = s.call(
+            "PATCH",
+            "/api/v1/agent-access",
+            body={
+                "sessionIdleDays": 14,
+                "sessionDays": 60,
+                "expectedVersion": status["sessionLimitsVersion"],
+            },
+            status=200,
+            record="limits",
+            summary="Set how long an assistant stays signed in",
+        )
+        assert (limits["sessionIdleDays"], limits["sessionDays"]) == (14, 60)
+        s.call(
+            "PATCH",
+            "/api/v1/agent-access",
+            body={"sessionIdleDays": 90},
+            status=422,
+            code="AGENT_SESSION_LIMITS_INVALID",
+        )
+    finally:
+        # The shared database goes back to the defaults, whatever the calls above did (R173-F12).
+        s.call(
+            "PATCH",
+            "/api/v1/agent-access",
+            body={"sessionIdleDays": 30, "sessionDays": 90},
+            status=200,
+        )
     agent = s.call(
         "POST",
         "/api/v1/clients",

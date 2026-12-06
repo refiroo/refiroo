@@ -344,8 +344,8 @@ not picked up.
 
 After the tag is pushed, R creates the GitHub release page from the version's CHANGELOG section:
 `gh release create vX.Y.Z --verify-tag --title "refiroo X.Y.Z" --notes-file <section> --latest`.
-Tags before `v0.17.1` exist only in the private history and are never pushed (the public repository
-starts at 0.17.1). Rulesets on GitHub block force-pushes to `main` and moving or deleting `v*` tags.
+The public repository holds the full scrubbed history (restored 2026-11-17) and the release tags from
+`v0.6.0` on, pointing to the rewritten commits. Rulesets on GitHub block force-pushes to `main` and moving or deleting `v*` tags.
 
 ### Execution discipline
 

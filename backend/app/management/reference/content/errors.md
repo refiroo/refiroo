@@ -1204,6 +1204,12 @@ The job is not a preview waiting for confirmation. `details` holds `jobId` and `
 
 No job has the ID in the path. It comes from the job routes (`GET /api/v1/jobs/{jobId}` and its `items`, `rows`, `output` and `events`, and `cancel`, `confirm` and `reread`). It usually means a mistyped or truncated ID. List jobs with `GET /api/v1/jobs` and use an ID it returns.
 
+### JOB_NOT_STOPPABLE
+
+<span class="rdm-status rdm-4xx">Status 409</span>
+
+`POST /api/v1/jobs/{jobId}/cancel` named a migration that is confirmed and running. A confirmed migration commits whole or not at all, so it cannot be stopped; only a migration waiting for confirmation is cancelled. `details` holds `jobId` and `state`. Read the job with `GET /api/v1/jobs/{jobId}` until it is finished.
+
 ### JOB_OUTPUT_MISSING
 
 <span class="rdm-status rdm-4xx">Status 410</span>

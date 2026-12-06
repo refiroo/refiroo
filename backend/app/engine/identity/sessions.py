@@ -19,8 +19,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import and_, delete, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, delete, exists, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session, aliased
 
 from ...common.pagination import Page, PageRequest, integer_key, paginate_statement
 from ...errors import api_error, version_conflict
@@ -177,8 +178,8 @@ def renew(
     ends its session (D251), except within ``REFRESH_REUSE_GRACE`` of its use while its successor is
     unused: then the session renews from the successor. An assistant's session never ends for a used
     token (0.17 AS-D1): the windows that share its sign-in each renew from whichever token they
-    hold, a spent one only within the days without use of its issue (AS-D4); later it is refused
-    and the session stays open. A token presented after the session lapsed also ends it. A token of a session started for
+    hold, one that is not the session's newest only within the days without use of its issue (AS-D4);
+    later it is refused and the session stays open. A token presented after the session lapsed also ends it. A token of a session started for
     another assistant, or for the browser, renews nothing and spends nothing (0.16 AG-D12). Commits
     either way."""
     row = session.execute(
@@ -194,12 +195,18 @@ def renew(
     if user_session.agent_application_id != application_id:
         raise SessionRefused
     assistant = user_session.agent_application_id is not None
-    # AS-D4: a spent token is accepted only within the days without use of its issue; the session
-    # itself goes on, and a newer token renews it.
+    # AS-D4: a token that is not the session's newest, used or not, is accepted only within the days
+    # without use of its issue; the session itself goes on, and the newest token renews it.
     if (
         assistant
-        and token.used_at is not None
         and token.issued_at + timedelta(days=load_agent_limits(session).idle_days) <= now
+        and session.scalar(
+            select(SessionRefreshToken.id).where(
+                SessionRefreshToken.session_id == user_session.id,
+                SessionRefreshToken.id > token.id,
+            )
+        )
+        is not None
     ):
         session.commit()
         raise SessionRefused
@@ -243,11 +250,22 @@ def renew(
 
 
 def prune_refresh_tokens(session: Session, now: datetime) -> int:
-    """Delete the refresh tokens no renewal can use any more: every token of an ended or lapsed session
-    (past ``ends_at`` or ``idle_ends_at``, as ``is_open`` reads them), and an assistant's spent token
-    past the days without use (AS-D4). One statement in the database; the
-    caller commits. How many were deleted."""
+    """End the sessions that lapsed without an end (``expired``, as a renewal that finds them lapsed
+    does), then delete the refresh tokens no renewal can use any more: every token of an ended or
+    lapsed session (past ``ends_at`` or ``idle_ends_at``, as ``is_open`` reads them), and an assistant's
+    token that is not its session's newest past the days without use (AS-D4). Two statements in the
+    database; the caller commits. How many tokens were deleted."""
+    session.execute(
+        update(UserSession)
+        .where(
+            UserSession.ended_at.is_(None),
+            or_(UserSession.ends_at <= now, UserSession.idle_ends_at <= now),
+        )
+        .values(ended_at=now, ended_reason="expired", provider_id_token=None)
+        .execution_options(synchronize_session=False)
+    )
     idle_cut = now - timedelta(days=load_agent_limits(session).idle_days)
+    newer = aliased(SessionRefreshToken)
     return session.execute(
         delete(SessionRefreshToken)
         .where(SessionRefreshToken.session_id == UserSession.id)
@@ -258,8 +276,11 @@ def prune_refresh_tokens(session: Session, now: datetime) -> int:
                 UserSession.idle_ends_at <= now,
                 and_(
                     UserSession.agent_application_id.is_not(None),
-                    SessionRefreshToken.used_at.is_not(None),
                     SessionRefreshToken.issued_at <= idle_cut,
+                    exists().where(
+                        newer.session_id == SessionRefreshToken.session_id,
+                        newer.id > SessionRefreshToken.id,
+                    ),
                 ),
             )
         )
@@ -460,7 +481,13 @@ def load_agent_limits(session: Session) -> AgentLimits:
     row = _agent_limits_row(session)
     if row is None:
         return AgentLimits(AGENT_DEFAULT_IDLE_DAYS, AGENT_DEFAULT_DAYS, 0, None)
-    return AgentLimits(row.session_idle_days, row.session_days, row.version, row.updated_at)
+    # Version 0 is the defaults stored as a row to lock (``save_agent_limits``): never saved.
+    return AgentLimits(
+        row.session_idle_days,
+        row.session_days,
+        row.version,
+        row.updated_at if row.version else None,
+    )
 
 
 def save_agent_limits(
@@ -474,11 +501,22 @@ def save_agent_limits(
     AGENT_SESSION_LIMITS_INVALID`` when the days in all are fewer than the days without use, ``409
     VERSION_CONFLICT`` for a stale ``expected_version``."""
     row = _agent_limits_row(session, for_update=True)
-    held = (
-        AgentLimits(AGENT_DEFAULT_IDLE_DAYS, AGENT_DEFAULT_DAYS, 0, None)
-        if row is None
-        else load_agent_limits(session)
-    )
+    if row is None:
+        # The defaults as a row of version 0, so two first saves meet on the row's lock instead of both
+        # inserting it (R173-F11).
+        session.execute(
+            pg_insert(AgentAccessSettings)
+            .values(
+                id=1,
+                session_idle_days=AGENT_DEFAULT_IDLE_DAYS,
+                session_days=AGENT_DEFAULT_DAYS,
+                version=0,
+                updated_at=datetime.now(UTC),
+            )
+            .on_conflict_do_nothing(index_elements=["id"])
+        )
+        row = _agent_limits_row(session, for_update=True)
+    held = load_agent_limits(session)
     if expected_version is not None and expected_version != held.version:
         session.rollback()
         raise version_conflict(held.version, "", message="The sign-in limits have changed")
@@ -505,12 +543,7 @@ def save_agent_limits(
         if before != after
     ]
     now = datetime.now(UTC)
-    if row is None:
-        row = AgentAccessSettings(
-            id=1, session_idle_days=new_idle, session_days=new_days, version=1, updated_at=now
-        )
-        session.add(row)
-    elif changed:
+    if changed:
         row.session_idle_days = new_idle
         row.session_days = new_days
         row.version += 1

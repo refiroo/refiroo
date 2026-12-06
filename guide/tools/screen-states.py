@@ -21,7 +21,8 @@ Everything goes through the public API as the reference administrator; nothing i
   draft-delete <name>   delete the newest model draft of that name (a draft nobody installs)
   keep-break-on / keep-break-off   a break the Apply and Install dialogs offer to keep (KV1): the Install dialog's draft
                         "Guide keep draft" (a copy of the model Graubünden runs) and the workspace's own draft both lose the
-                        SBOID field of the stops consumer API without a higher contract version; off deletes both again
+                        SBOID field of the stops consumer API without a higher contract version; off deletes the named
+                        draft, and the workspace's own draft only when on made it (else it puts the field back)
   banner-mismatch-on / banner-mismatch-off   the empty workspace "Guide model banner" on Graubünden's release with the change
                         set "Guide model version banner", then another installed release of the model activated in the
                         workspace, so the change set differs from live data (UI1: the banner offers both ways out); off
@@ -296,18 +297,22 @@ KEEP_DRAFT = "Guide keep draft"
 KEEP_FIELD = "sboid"
 
 
-def _without_keep_field(model):
-    fields = next(c for c in model["consumerApis"] if c["key"] == "stops")["object"]["fields"]
-    fields.pop(KEEP_FIELD)
+def _keep_fields(model):
+    return next(c for c in model["consumerApis"] if c["key"] == "stops")["object"]["fields"]
 
 
 def keep_break_on(a):
     state = kept()
     if state.get("keepBreak"):
         return
-    own = a.call("POST", "/api/v1/workspaces/graubuenden/model/draft")
-    own = a.call("GET", f"/api/v1/model-drafts/{own['id']}")
-    _without_keep_field(own["model"])
+    # POST returns a draft the workspace already has (200) or makes one (201): only a draft made here is
+    # deleted again; an existing one gets the field back.
+    status, made = a.raw("POST", "/api/v1/workspaces/graubuenden/model/draft")
+    if status not in (200, 201):
+        raise SystemExit(f"POST /api/v1/workspaces/graubuenden/model/draft -> {status}: {json.dumps(made)[:1500]}")
+    own = a.call("GET", f"/api/v1/model-drafts/{made['id']}")
+    fields = _keep_fields(own["model"])
+    taken = {"order": list(fields), "field": fields.pop(KEEP_FIELD)}
     a.call(
         "PATCH",
         f"/api/v1/model-drafts/{own['id']}",
@@ -318,15 +323,37 @@ def keep_break_on(a):
         "/api/v1/model-drafts",
         {"name": KEEP_DRAFT, "baseReleaseId": own["baseReleaseId"], "model": own["model"]},
     )
-    state["keepBreak"] = {"workspaceDraft": own["id"], "named": named["id"]}
+    state["keepBreak"] = {
+        "workspaceDraft": own["id"],
+        "named": named["id"],
+        "created": status == 201,
+        "taken": taken,
+    }
     save(state)
 
 
 def keep_break_off(a):
     state = kept()
-    for draft_id_ in (state.pop("keepBreak", None) or {}).values():
+    kept_break = state.pop("keepBreak", None) or {}
+    for key in ("named", "workspaceDraft"):
+        draft_id_ = kept_break.get(key)
+        if not draft_id_:
+            continue
         d = a.call("GET", f"/api/v1/model-drafts/{draft_id_}")
-        a.call("DELETE", f"/api/v1/model-drafts/{draft_id_}?expectedVersion={d['version']}")
+        if key == "workspaceDraft" and kept_break.get("created") is False:
+            fields = _keep_fields(d["model"])
+            taken = kept_break["taken"]
+            fields[KEEP_FIELD] = taken["field"]
+            ordered = {k: fields[k] for k in taken["order"] if k in fields}
+            fields.clear()
+            fields.update(ordered)
+            a.call(
+                "PATCH",
+                f"/api/v1/model-drafts/{d['id']}",
+                {"expectedVersion": d["version"], "model": d["model"]},
+            )
+        else:
+            a.call("DELETE", f"/api/v1/model-drafts/{draft_id_}?expectedVersion={d['version']}")
     save(state)
 
 

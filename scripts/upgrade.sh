@@ -4,7 +4,8 @@
 # version you are upgrading to, on the host that runs the installation. Put that version in the
 # folder first:  git fetch --tags --force && git checkout v<version>   (git tag --list 'v*' --sort=-v:refname
 # | head shows the versions). It prints the checkout's version next to the running one, asks before
-# rebuilding the version that already runs, and stops on an older one. It replaces the
+# rebuilding the version that already runs, and stops on an older one (both checked before the
+# question "Start the upgrade?"). It replaces the
 # copy-and-paste commands of docs/OPERATIONS.md, Upgrades.
 #
 #   scripts/upgrade.sh                 ask once, then upgrade the installation next to compose.yml
@@ -26,8 +27,10 @@
 #   --yes                 no prompts
 #   --dry-run             print the commands, run nothing
 #   --force               go on although the backup folder has less free space than twice the
-#                         database's size, or the automatic-HTTPS check fails; with --yes, also
-#                         rebuild and restart the version that is already running
+#                         database's size, or the automatic-HTTPS check fails; with the version
+#                         that already runs, it skips the question "Rebuild and restart the same
+#                         version?", and with --yes it is what allows the rebuild at all. It never
+#                         allows a checkout older than the running engine
 #   -f, --file FILE       a compose file, as docker compose -f (repeat it); COMPOSE_FILE in the
 #                         environment works too. With automatic HTTPS give both files:
 #                         -f compose.yml -f compose.acme.yml
@@ -118,6 +121,24 @@ restore_commands() {
 EOF
 }
 
+# Succeeds when version $1 is older than version $2. The numbers before any "-" or "+" are compared
+# first; at equal numbers a release is newer than its own prerelease (0.18.0-alpha.1 < 0.18.0), and
+# two prereleases are compared by their text (alpha.1 < alpha.2 < beta.1 < rc.1).
+version_is_older() {
+  local a="$1" b="$2" base_a base_b pre_a pre_b
+  base_a="${a%%[-+]*}"; base_b="${b%%[-+]*}"
+  pre_a="${a#"$base_a"}"; pre_a="${pre_a#-}"; pre_a="${pre_a%%+*}"
+  pre_b="${b#"$base_b"}"; pre_b="${pre_b#-}"; pre_b="${pre_b%%+*}"
+  if [ "$base_a" != "$base_b" ]; then
+    [ "$(printf '%s\n%s\n' "$base_a" "$base_b" | sort -V | head -n 1)" = "$base_a" ]
+    return
+  fi
+  [ "$pre_a" != "$pre_b" ] || return 1
+  [ -n "$pre_b" ] || return 0
+  [ -n "$pre_a" ] || return 1
+  [ "$(printf '%s\n%s\n' "$pre_a" "$pre_b" | sort -V | head -n 1)" = "$pre_a" ]
+}
+
 # --- confirmation (confirm() is in lib/ops.sh) ---------------------------------------------
 printf '%srefiroo upgrade%s  (%s%s)\n' "$C_STEP" "$C_OFF" "$ROOT" "$([ "$DRY" = 1 ] && echo ', dry run')"
 cat <<EOF
@@ -141,7 +162,7 @@ echo
 if [ "$SKIP_BACKUP" = 1 ] && [ "$YES" = 0 ]; then
   confirm "No backup means no way back if the upgrade damages the database. Go on without one?" || { echo "Cancelled."; exit 1; }
 fi
-confirm "Start the upgrade?" || { echo "Cancelled."; exit 1; }
+ASKED=0   # 1 once a question has been answered yes that already is the go-ahead
 
 # --- 1. pre-flight --------------------------------------------------------------------------------
 step "1/6 Pre-flight"
@@ -192,9 +213,10 @@ case "$VERSION_BEFORE" in
       [ "$FORCE" = 1 ] || die "nothing to upgrade: the checkout is the running version (--force rebuilds and restarts it anyway)"
     elif [ "$FORCE" = 0 ]; then
       confirm "Rebuild and restart the same version?" || { echo "Cancelled: nothing changed."; exit 0; }
+      ASKED=1
     fi ;;
   *)
-    if [ "$(printf '%s\n%s\n' "$VERSION_CHECKOUT" "$VERSION_BEFORE" | sort -V | head -n 1)" = "$VERSION_CHECKOUT" ]; then
+    if version_is_older "$VERSION_CHECKOUT" "$VERSION_BEFORE"; then
       die "this checkout (engine $VERSION_CHECKOUT) is older than the running engine ($VERSION_BEFORE). A downgrade is not an upgrade: restore a backup instead (docs/OPERATIONS.md, Upgrades), or check out the newer version: git fetch --tags --force && git checkout vNEW"
     fi ;;
 esac
@@ -217,6 +239,9 @@ if [ "$SKIP_BACKUP" = 0 ]; then
   fi
 fi
 step_done
+
+# Nothing has been changed so far: the checks above (versions included) come before the question.
+if [ "$ASKED" = 0 ]; then confirm "Start the upgrade?" || { echo "Cancelled: nothing changed."; exit 1; }; fi
 
 # --- 2. backup ------------------------------------------------------------------------------------
 if [ "$SKIP_BACKUP" = 1 ]; then
@@ -246,14 +271,31 @@ else
     show "$COMPOSE_TEXT exec -T database pg_restore --list < $(quote "$DUMP_FILE")    # the dump must be readable"
   fi
 
+  # Under rootless Docker the helper's root is the invoking user already, and chown would map to a
+  # subordinate uid that cannot read the file afterwards: it is skipped there.
+  ROOTLESS=0
+  if command -v docker >/dev/null 2>&1 && docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless; then
+    ROOTLESS=1
+  fi
   tar_volume() { # volume file
     local volume="$1" file="$2"
     # The helper runs as root; hand the tarball to the invoking user before the mode is set, so the
-    # operator can read, move and delete their own backup.
-    local name owner
+    # operator can read, move and delete their own backup (not under rootless Docker).
+    local name owner script status=0
     name="$(basename "$file")"; owner="$(id -u):$(id -g)"
-    run docker run --rm --entrypoint sh -v "$volume:/data:ro" -v "$BACKUPS:/backup" "$HELPER_IMAGE" \
-      -c "tar czf /backup/$name -C /data . && chown $owner /backup/$name && chmod 600 /backup/$name"
+    script="tar czf /backup/$name -C /data . || exit 21;"
+    if [ "$ROOTLESS" = 0 ]; then script="$script chown $owner /backup/$name || exit 22;"; fi
+    script="$script chmod 600 /backup/$name || exit 23"
+    show "$(quote docker run --rm --entrypoint sh -v "$volume:/data:ro" -v "$BACKUPS:/backup" "$HELPER_IMAGE" -c "$script")"
+    if [ "$DRY" = 0 ]; then
+      docker run --rm --entrypoint sh -v "$volume:/data:ro" -v "$BACKUPS:/backup" "$HELPER_IMAGE" -c "$script" || status=$?
+      case "$status" in
+        0) ;;
+        22) die "the helper container could not hand $file to $(id -un) (chown failed: the backup folder $BACKUPS may be on a network share that does not let root change owners). Use --backups DIR on a local disk." ;;
+        23) die "the helper container could not set the mode of $file (is $BACKUPS on a share that refuses chmod?). Use --backups DIR on a local disk." ;;
+        *) die "the helper container could not write the backup $file (docker exit status $status)" ;;
+      esac
+    fi
     show "tar tzf $(quote "$file") > /dev/null    # the tarball must be readable"
     if [ "$DRY" = 0 ]; then
       [ -r "$file" ] || die "the backup $file was written but cannot be read by $(id -un) (check the owner of $BACKUPS)"

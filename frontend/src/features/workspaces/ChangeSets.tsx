@@ -525,7 +525,7 @@ export function ChangeSetActions({
     job: migrationJob,
     setJob: setMigrationJob,
     loaded: migrationLoaded,
-  } = useChangeSetMigration(changeSet?.id, Boolean(mismatchedWorkspace), () => void refresh?.());
+  } = useChangeSetMigration(changeSet?.id, Boolean(mismatchedWorkspace), () => void refresh?.().catch(() => undefined));
   // The workspace's label for the offer to move it to the change set's release (D85).
   const [workspaceLabel, setWorkspaceLabel] = useState<string>();
   useEffect(() => {

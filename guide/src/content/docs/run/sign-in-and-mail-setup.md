@@ -144,7 +144,8 @@ it is `Secure` when `PUBLIC_URL` uses HTTPS. Each renewal replaces its refresh t
 sign-ins, presenting an already-used refresh token ends the session as a suspected copied
 credential, except within a 30-second recovery grace while its successor is unused. An assistant's
 session is the exception: it can renew from any refresh token issued to it, even one already used,
-but an already-used token is accepted only within the days without use after it was issued.
+but any refresh token other than the newest, used or not, is accepted only within the days
+without use after it was issued.
 After that window, it is refused with `invalid_grant`; the session stays open and the newest
 refresh token can still renew it. Keep the newest refresh token after each renewal. A copy of
 an old token therefore stays usable only inside that window. The assistant has its own limits

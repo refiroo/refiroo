@@ -290,3 +290,33 @@ def test_the_holding_of_a_definition_is_kept_per_model_and_never_shared_between_
     one, other = consumer_api(first, "rdm"), consumer_api(second, "rdm")
     assert type_holding(first, one) is type_holding(first, one)
     assert type_holding(second, other) is not type_holding(first, one)
+
+
+def test_an_event_example_names_the_type_of_the_object_it_carries():
+    """R173-F5: the Event's own ``objectType`` is the type its nested object shows, not a placeholder."""
+    document = json.loads(STARTER.read_text())
+    (definition,) = [item for item in document["consumerApis"] if item["key"] == "rdm"]
+    definition["operations"]["events"] = {
+        "custom": [
+            {
+                "key": "reference-data-changed",
+                "objectTypes": definition["exposes"][:2],
+                "changes": ["created"],
+            }
+        ]
+    }
+    model = parse_model(document)
+    built = consumer_openapi(
+        model,
+        consumer_api(model, "rdm"),
+        root_path="",
+        resolve_max_items=1000,
+        token_url="/oauth/token",
+    )
+    events = built["paths"][f"{_base(consumer_api(model, 'rdm'))}/events"]["get"]
+    examples = events["responses"]["200"]["content"]["application/json"]["examples"]
+    assert examples
+    for public, example in examples.items():
+        (item,) = example["value"]["items"]
+        assert item["objectType"] == public
+        assert item["object"]["objectType"] == public

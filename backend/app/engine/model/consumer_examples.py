@@ -58,6 +58,9 @@ def example_of(
     if kind == "array":
         return [example_of(schema.get("items", {}), defs, name, object_type)]
     if kind == "string":
+        # An event names the type of the object it carries: the one the example is written for.
+        if name == "objectType" and object_type is not None:
+            return object_type
         return _STRINGS.get(schema.get("format", ""), f"Example {name}".strip())
     if kind == "integer":
         return 1

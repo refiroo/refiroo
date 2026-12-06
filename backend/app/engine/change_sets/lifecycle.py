@@ -18,7 +18,7 @@ from ...models.database import (
 from ..authorization.writes import requester_of
 from ..identity.principals import columns
 from ..indexes import matrix_states
-from ..indexes.snapshot_values import copy_live, delete_owner_values
+from ..indexes.snapshot_values import analyze_captured, copy_live, delete_owner_values
 from ..records.relation_set_versions import delete_change_set_relation_set_versions
 from ..records.writes import ChangeSetWrites
 from ..workspaces.workspace_audit import (
@@ -267,6 +267,7 @@ def _capture_current_live(
     record_change_set_created(session, change_set=change_set)
     matrix_states.record_change_set(session, change_set)
     session.commit()
+    analyze_captured(session)
     session.refresh(change_set)
     return change_set
 

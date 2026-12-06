@@ -124,7 +124,15 @@ def test_retention_expires_finished_jobs_only(seeded):
         complete_job(session, finished, retention_days=7)
         waiting = new_job(session, queued=True)
         session.commit()
-        assert expire_jobs(session, datetime.now(UTC)) == 0
+        # The reused seed's own batch may already be past its retention, so only this test's jobs
+        # are checked: neither is expired before its time.
+        expire_jobs(session, datetime.now(UTC))
+        session.commit()
+        session.expire_all()
+        assert (
+            session.get(Job, finished.sequence_id).state,
+            session.get(Job, waiting.sequence_id).state,
+        ) == ("completed", "queued")
         # The seed's own batch is finished too.
         assert expire_jobs(session, datetime.now(UTC) + timedelta(days=30)) >= 1
         session.commit()

@@ -2287,7 +2287,7 @@ preview has four (`converting`, `overlaying`, `checking`, `listing`); a confirme
 and `applying`, and `publishing` when it publishes a change set. `step` is `null` when the job is not running
 and for every other kind. A migration checks the whole set in the database in these few steps, so `progress`
 has no `total` until it ends and `step` is the progress to show. A cancel requested while a preview runs ends
-it at its next step as `cancelled`; a confirmed execution is not stopped.
+it at its next step as `cancelled`; a confirmed execution is not stopped (cancelling it is `409 JOB_NOT_STOPPABLE`).
 
 ### Request
 
@@ -2486,7 +2486,9 @@ an inference, a mapping inference or a profile's check asks the earlier one of i
 this way; two sent at the same moment are decided one after the other, so the later one stands. An import preview waiting for confirmation (0.9 J3) is cancelled at once: it is
 `cancelled` with `finishedAt` set, its file removed and its preview's outcomes kept to read until
 retention. Cancelling again changes nothing; a
-finished job is `409 JOB_FINISHED` with `details.state`, an unknown one `404 JOB_NOT_FOUND`.
+finished job is `409 JOB_FINISHED` with `details.state`, a confirmed migration that is running
+`409 JOB_NOT_STOPPABLE` (it commits whole or not at all; nothing is recorded), an unknown job
+`404 JOB_NOT_FOUND`.
 
 ### Previewing a batch (0.9 K2)
 
@@ -6778,7 +6780,7 @@ principal's ID), `aud` (`management` or `consumer`), `exp`, `iat`, `jti`, `princ
 **Sessions** (people only): a refresh token, opaque and stored hashed, held in an `HttpOnly`,
 `Secure`, `SameSite=Strict` cookie named `oauth_refresh` scoped to the path `/oauth` (D234), so the browser sends it to `/oauth/token`, `/oauth/revoke` and the other `/oauth` routes. Each use
 rotates it; presenting a used one ends the session, except within 30 seconds of its use (`REFRESH_REUSE_GRACE`) when the token that use issued is still unused: the session then renews from that token, so a reload that moves on before the browser kept the new cookie does not sign the person out. A session ends after 12 idle hours or 14 days
-(settings). An assistant's session (a person signed in through an assistant, `/mcp`) differs in two ways: any refresh token it was given renews it, used or not, because several windows of one assistant share one sign-in and each renews on its own, so it never ends as reused. A used token renews only within the days without use of its issue; after that it is refused with `invalid_grant` and the session goes on with its newest token. So an old token stays usable only within that window, and a copy of a spent token used inside it is not detected as reuse; and it ends after 30 days without a renewal or 90 days in all, set with `PATCH /api/v1/agent-access` (`sessionIdleDays`, `sessionDays`), not by the browser's settings. A change applies to each session's next renewal (days without use) and to new sign-ins (days in all). Clients have no refresh token; they ask for a new access token with their credentials.
+(settings). An assistant's session (a person signed in through an assistant, `/mcp`) differs in two ways: any refresh token it was given renews it, used or not, because several windows of one assistant share one sign-in and each renews on its own, so it never ends as reused. A token that is not the session's newest, used or not, renews only within the days without use of its issue; after that it is refused with `invalid_grant` and the session goes on with its newest token. So an old token stays usable only within that window, and a copy of a spent token used inside it is not detected as reuse; and it ends after 30 days without a renewal or 90 days in all, set with `PATCH /api/v1/agent-access` (`sessionIdleDays`, `sessionDays`), not by the browser's settings. A change applies to each session's next renewal (days without use) and to new sign-ins (days in all). Clients have no refresh token; they ask for a new access token with their credentials.
 
 **Signing keys** rotate on their own every 30 days (`TOKEN_SIGNING_KEY_DAYS`): the first token issued
 after that makes the new key (D264); the previous key verifies until its last token expires. "Rotate now" retires the current key at once (J43). Nobody acts on a rotation: refresh

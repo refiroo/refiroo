@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/api/client";
 import { codelistObject, domainObject, testModel } from "@/test/fixtures";
@@ -80,5 +80,34 @@ describe("RelatedRecordsDialog own end (0.9 K7, D172)", () => {
       vi.mocked(api.objects).mock.calls.every(([, options]) => Boolean((options as { filters?: unknown }).filters)),
     ).toBe(true);
     expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+  });
+
+  it("keeps a held record of a refused type listed and tickable when unticked (some bindings offered)", async () => {
+    const held = { ...domainObject, id: "held-domain", name: "Held domain" };
+    vi.mocked(api.relations).mockResolvedValue({
+      items: [{ object: held }] as never,
+      nextCursor: null,
+    });
+    render(
+      <RelatedRecordsDialog model={model} object={domainObject} edit={edit} onClose={vi.fn()} onSaved={vi.fn()} />,
+    );
+    const box = await screen.findByRole("checkbox", { name: /Held domain/ });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(screen.getByRole("checkbox", { name: /Held domain/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Held domain/ }));
+    expect(screen.getByRole("checkbox", { name: /Held domain/ })).toBeChecked();
+  });
+
+  it("keeps a held record listed when no binding is offered", async () => {
+    const held = { ...domainObject, id: "held-domain", name: "Held domain" };
+    vi.mocked(api.objects).mockResolvedValue({ items: [], nextCursor: null });
+    vi.mocked(api.relations).mockResolvedValue({ items: [{ object: held }] as never, nextCursor: null });
+    render(
+      <RelatedRecordsDialog model={model} object={domainObject} edit={edit} onClose={vi.fn()} onSaved={vi.fn()} />,
+    );
+    const box = await screen.findByRole("checkbox", { name: /Held domain/ });
+    fireEvent.click(box);
+    expect(screen.getByRole("checkbox", { name: /Held domain/ })).not.toBeChecked();
   });
 });

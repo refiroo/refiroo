@@ -182,6 +182,7 @@ Asks a job to stop. `cancelRequestedAt` is set at once and the worker acts at th
 - 403 FORBIDDEN: needs the group that starts this kind of job in its workspace
 - 404 JOB_NOT_FOUND: no job has this ID
 - 409 JOB_FINISHED: the job is already completed, failed, cancelled or expired
+- 409 JOB_NOT_STOPPABLE: a confirmed migration that is running cannot be stopped
 
 ## POST /api/v1/jobs/{job_id}/confirm
 

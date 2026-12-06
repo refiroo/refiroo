@@ -1418,10 +1418,11 @@ Drafts started from a deleted release stay, without the link.
 from the checkout of the new version: put that version in the folder first (`git fetch --tags --force`, then
 `git checkout v<version>`; `git tag --list 'v*' --sort=-v:refname | head` shows the versions). It prints the checkout's
 version (`this checkout: engine X`) next to the running one. If they are the same, it warns, asks "Rebuild and restart
-the same version?" and exits with nothing changed on no (with `--yes` it refuses unless `--force`); a checkout older
-than the running engine stops it, because a downgrade goes through a restore. It then checks the host (Docker, `compose.yml`, the env file, the running
-database, free space of at least twice the database's size in the backup folder), backs up (`pg_dump -Fc` of the
-database, proved readable with `pg_restore --list`; the `job-files` volume as a tarball, owned by the user who ran the script and proved readable with `tar tzf`; the env file at mode 600;
+the same version?" and exits with nothing changed on no (with `--yes` it refuses unless `--force`; with `--force` alone the
+question is not asked); a checkout older than the running engine stops it, because a downgrade goes through a restore
+(`--force` does not allow it; a prerelease such as `0.18.0-alpha.1` is older than `0.18.0`, so it upgrades to it). It then checks the host (Docker, `compose.yml`, the env file, the running
+database, free space of at least twice the database's size in the backup folder) and, once those checks and the version check have passed, asks "Start the upgrade?" (not with `--yes`; nor when "Rebuild and restart the same version?" has just been answered yes); then it backs up (`pg_dump -Fc` of the
+database, proved readable with `pg_restore --list`; the `job-files` volume as a tarball, owned by the user who ran the script (under rootless Docker no owner is set, the files already belong to that user) and proved readable with `tar tzf`; the env file at mode 600;
 `--with-assistant` adds the `assistant` volume; one time stamp in every file name; default folder
 `/opt/refiroo/backups`, `--backups DIR` names another; old backups are never touched or pruned), pulls the registry
 images and builds, stops the engine, runs `python -m app.cli.database_upgrade`, starts everything, waits up to 120 s
@@ -1435,9 +1436,9 @@ exits 1; it never starts the old engine by itself. `scripts/upgrade.sh --dry-run
 | `--backups DIR` | The backup folder (default `/opt/refiroo/backups`). |
 | `--with-assistant` | Also back up the `assistant` volume (open assistant tasks' folders and session logs). |
 | `--skip-backup` | No backup; asks for confirmation unless `--yes`. |
-| `--yes` | No questions (it asks one confirmation before it starts otherwise). |
+| `--yes` | No questions (it asks one confirmation, after its checks and before it changes anything, otherwise). |
 | `--dry-run` | Print the commands, run nothing. |
-| `--force` | Go on although the backup folder has less than twice the database's size free. With `--yes`, also rebuild and restart the version that is already running. |
+| `--force` | Go on although the backup folder has less than twice the database's size free, or although the automatic-HTTPS check fails. When the checkout is the version that already runs: without `--yes` it skips the question "Rebuild and restart the same version?"; with `--yes` it is what allows the rebuild and restart (without it the script stops). It never allows a checkout older than the running engine. |
 | `-f`, `--file FILE` | A Compose file, repeated as in `docker compose -f`; `COMPOSE_FILE` in the shell works too. With automatic HTTPS give both: `-f compose.yml -f compose.acme.yml`. Without them it refuses when a `caddy-data` volume exists (web would be recreated without Caddy). |
 | `-p`, `--project NAME` | The Compose project name, when you override `refiroo`. |
 | `--env-file FILE` | The env file (default `.env`, or `RDM_ENV_FILE`). |

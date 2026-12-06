@@ -3107,6 +3107,57 @@ the places 0.17.2 changed; CHANGELOG [0.17.3] and a PROJECT_STATUS entry; the R 
 release's plain line for the website (its own repository) is written and pushed there: the website then updates
 itself from the tag, and a release without its line fails that update.
 
+### R record (2026-12-06)
+
+**Review.** Every change since `v0.17.2` (17 commits: KV1, UI1, AS1, OT1, AG5, UI2, the upgrade script and
+two agent-run test fixes). Five reviewers by area: the consumer contract (KV1, OT1); assistant sign-in and
+migration `20261205_01` (AS1); the assistant's removals (AG5); the frontend of every package with the job-step
+API; scripts, browser and guide tooling and the documents. No high finding. R173-F1 to F28 fixed, and F29 from the browser block (CHANGELOG
+[0.17.3]); F19 needed no change (the Keep choice is gated no looser than the dialogs' main action). The
+heaviest: a cancel pressed as a preview finished answered a contradictory `409` and left the preview (F1); a
+running confirmed migration accepted a cancel and ignored it (F2, now `409 JOB_NOT_STOPPABLE`); a parent block
+going from every object of a type to some was not a breaking change (F3); a held record of a refused type
+vanished from the relation cell's dialog once unticked (F15); `upgrade.sh` refused to upgrade an alpha to its
+release (F20) and broke on rootless Docker (F21); an assistant's unused older refresh token had no age limit
+(F9). Migration `20261205_01`: no defect.
+
+**Decided without the user** (recorded for review): F9, the days-without-use window binds every assistant
+refresh token that is not the session's newest, used or not; F2, a cancel of a running confirmed migration is
+refused rather than recorded and ignored (a queued one is still cancelled); F22, a yes to "Rebuild and restart
+the same version?" is the go-ahead, with no second question.
+
+**What ran.**
+- **Backend:** the full suite (`-n 6`, then `serial`): 9,223 passed, 1 failed (`JOB_NOT_STOPPABLE` missing from
+  API_JOURNEYS' error codes, added; the test passes) in 21 min 52 s, over the 11-minute ceiling (0.17.2:
+  28 min 55 s); serial 7 passed. After the version: the OpenAPI lock re-baselined for `info.version` only
+  (checked: the document with 0.17.2 hashes to the previous lock). Ruff on changed files.
+- **Frontend:** format, lint (0 errors, 12 warnings as before), build, Vitest 2,274 in 254 files.
+- **Browser:** all 89 runners and both gates in 4 lanes (`test:lanes -- all`, 1,751 s): 85 passed, both gates
+  passed with no baseline change, 4 failed. `a4-relation-matrix`, `wp14-contextual-browser` and
+  `wp9-navigation` passed alone (load). `c5-restructuring-acceptance` failed alone and at `v0.17.2` alike:
+  R173-F29, a product defect. A change set started from live data copies live into new base rows that have no
+  planner statistics; the first tree read then planned 1 row for 5,802 and took about 2.9 s, over 10 s with the
+  browser's parallel reads, unless autovacuum had analysed the tables first (so it passed on 2026-11-15 by timing).
+  The capture now runs `ANALYZE` on its three tables after its commit (0.47 s on the development database:
+  930k values, 55k base records, 123k base relationships); a test checks the statistics exist; the runner passed
+  4 of 4 alone; the change-set, change-list, position-read and concurrency tests (46) passed in a clean copy. A first start of the block ran nothing: the development PostgreSQL server had been stopped by the
+  frontend-fix implementer's clean-up.
+- **Upgrade** from 0.17.2: a database bootstrapped and filled by 0.17.2 (API and CLI), upgraded by the
+  candidate: every table's row count unchanged, `agent_access_settings` with its 30/90 row, the security index
+  rebuilt; schema equal to a clean bootstrap; `kill -9` at three moments (revision check, index drop,
+  `alembic_version` update) left 0.17.2's revision and a retry succeeded; the engine started on it and
+  `/api/v1/system` named 0.17.3.
+- **Upgrade script** on Linux as a non-root user (a `docker:dind` host, user in the `docker` group): 0.17.2
+  installed by `scripts/deploy.sh --local`, upgraded by the candidate's `scripts/upgrade.sh --yes`: the versions
+  named before any change, the dump, job-files tarball and env file owned by the user and readable (`pg_restore
+  --list`, `tar tzf`), revision `20261204_01` to `20261205_01`, `/api/v1/system` 0.17.3; the same version refused
+  without `--force`, a 0.17.2 checkout refused as a downgrade also with `--force`, before any backup.
+- **Guide:** wave `R173-GUIDE` (Codex, one turn, 604k tokens in, 551k cached, 2k out): the token window on
+  three pages; `npm run verify` and the link check passed. Private terms: clean.
+- **Full-size budgets:** not measured.
+
+**Version.** 0.17.3 in the six places 0.17.2 changed and the README's status line.
+
 ## Exit gate
 
 - a workbook is shaped on the canvas without a dialog and without AI, every row checked, and becomes a

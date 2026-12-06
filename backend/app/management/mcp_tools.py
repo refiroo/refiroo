@@ -613,7 +613,8 @@ _IMPACT_LISTED = 50
 def _capped_impact(impact: dict[str, Any]) -> dict[str, Any]:
     """An impact as an assistant reads it: the counts, at most ``_IMPACT_LISTED`` of each list, the
     retire list only when it differs from the delete list, ``truncated`` when a list was cut. The
-    ``deletionPreviewToken`` still covers the whole set (AG5)."""
+    ``deletionPreviewToken`` still covers the whole set (AG5). The lists are cut further, the longest
+    first, until the answer fits ``MCP_ANSWER_BYTES``, whatever the length of the names (R173-F13)."""
     shown = dict(impact)
     cut = False
     retire = shown.pop("objectsToRetire", None)
@@ -624,6 +625,16 @@ def _capped_impact(impact: dict[str, Any]) -> dict[str, Any]:
     if retire is not None and retire != impact.get("objectsToDelete"):
         cut = cut or len(retire) > _IMPACT_LISTED
         shown["objectsToRetire"] = retire[:_IMPACT_LISTED]
+    limit = get_settings().mcp_answer_bytes
+    lists = [
+        key
+        for key in ("objectsToDelete", "relationshipsToRemove", "objectsToRetire")
+        if key in shown
+    ]
+    while answer_size({**shown, "truncated": True}) > limit and any(shown[key] for key in lists):
+        longest = max(lists, key=lambda key: len(shown[key]))
+        shown[longest] = shown[longest][: len(shown[longest]) // 2]
+        cut = True
     if cut:
         shown["truncated"] = True
     return shown

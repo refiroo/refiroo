@@ -146,6 +146,7 @@ export function RelatedRecordsDialog({
                 label={label}
                 objectTypeKeys={types}
                 heldTypeKeys={allTypes}
+                kept={types.length === 0 ? undefined : held.filter((record) => !types.includes(record.objectTypeKey))}
                 records={types.length === 0 ? held : undefined}
                 workspaceKey={object.workspaceKey}
                 chosen={ticked}
